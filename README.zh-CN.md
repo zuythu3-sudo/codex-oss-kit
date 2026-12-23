@@ -40,6 +40,8 @@ node .agents/skills/oss-ready/scripts/oss-ready.mjs . --lang en
 
 `--lang` 可以是 `en` 或 `zh`。不写则跟随 `LANG` / `LC_ALL`。JSON 始终是英文。
 
+oss-ready 每项检查都有权重（合计 100）。报告末尾给出得分和等级，每个未通过项都附一条具体修复建议和它值多少分。可用 `--min-score 80` 在 CI 里设门槛。
+
 示例报告：
 
 - [English](examples/sample-oss-ready.en.txt)
@@ -62,7 +64,7 @@ npx --yes github:zuythu3-sudo/codex-oss-kit -- /path/to/your/repo --lang zh
 - uses: actions/checkout@v7
   with:
     fetch-depth: 0
-- uses: zuythu3-sudo/codex-oss-kit@v0.3.3
+- uses: zuythu3-sudo/codex-oss-kit@v0.4.0
   with:
     checks: all
     lang: zh

@@ -15,7 +15,7 @@ export function parseCli(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
-    if (token === "--lang" || token === "--checks") {
+    if (token === "--lang" || token === "--checks" || token === "--min-score") {
       const key = token.slice(2);
       const value = argv[i + 1];
       if (value && !value.startsWith("-")) {
@@ -24,8 +24,9 @@ export function parseCli(argv) {
       }
       continue;
     }
-    if (token.startsWith("--lang=")) {
-      opts.lang = token.slice("--lang=".length);
+    if (token.startsWith("--lang=") || token.startsWith("--min-score=")) {
+      const eq = token.indexOf("=");
+      opts[token.slice(2, eq)] = token.slice(eq + 1);
       continue;
     }
     if (token.startsWith("--")) {

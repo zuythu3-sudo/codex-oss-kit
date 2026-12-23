@@ -1,6 +1,6 @@
 ---
 name: oss-ready
-description: Audit a public repository for open-source maintainer readiness (license, README, SECURITY, AGENTS.md, issue templates, Codex skills, recent git activity). Use when the user asks if a repo is ready to publish, missing hygiene files, or needs an OSS checklist.
+description: Score a public repository 0-100 for open-source maintainer readiness (license, README, SECURITY, AGENTS.md, issue templates, Codex skills, CI workflow, recent git activity), with a concrete fix per missed check. Use when the user asks if a repo is ready to publish, missing hygiene files, or needs an OSS checklist.
 ---
 
 # oss-ready
@@ -35,7 +35,7 @@ JSON output (always English fields):
 node .agents/skills/oss-ready/scripts/oss-ready.mjs . --json
 ```
 
-3. Report every failing check first, then warnings.
+3. Report the score and grade, then every failing check, then warnings. Each missed check already prints a fix and its point value; use those.
 4. Propose the smallest file-level fixes. Do not create filler files with no real policy.
 5. Re-run the checker after edits.
 
@@ -44,6 +44,7 @@ node .agents/skills/oss-ready/scripts/oss-ready.mjs . --json
 ```markdown
 # OSS readiness
 
+- Score: NN/100 (grade)
 - Verdict: ready | not ready
 - Failures: ...
 - Warnings: ...

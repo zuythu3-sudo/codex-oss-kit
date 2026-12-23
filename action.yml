@@ -18,6 +18,10 @@ inputs:
     description: "Report language: auto, en, or zh"
     required: false
     default: auto
+  min-score:
+    description: "Fail oss-ready when the readiness score (0-100) is below this"
+    required: false
+    default: "0"
 
 runs:
   using: composite
@@ -28,6 +32,7 @@ runs:
         CHECK_PATH: ${{ inputs.path }}
         CHECKS: ${{ inputs.checks }}
         CHECK_LANG: ${{ inputs.lang }}
+        MIN_SCORE: ${{ inputs.min-score }}
         ACTION_ROOT: ${{ github.action_path }}
       run: |
         set -euo pipefail
@@ -43,6 +48,7 @@ runs:
         run_check() {
           local title="$1"
           local script="$2"
+          shift 2
           local out
           local code
           local lang_args=()
@@ -50,7 +56,7 @@ runs:
             lang_args=(--lang "${CHECK_LANG}")
           fi
           set +e
-          out="$(node "$script" "$CHECK_PATH" "${lang_args[@]}" 2>&1)"
+          out="$(node "$script" "$CHECK_PATH" "${lang_args[@]}" "$@" 2>&1)"
           code=$?
           set -e
           printf '%s\n' "$out"
@@ -76,7 +82,7 @@ runs:
         }
 
         if [ "${CHECKS}" = "all" ] || [ "${CHECKS}" = "oss-ready" ]; then
-          run_check "oss-ready" "${ACTION_ROOT}/.agents/skills/oss-ready/scripts/oss-ready.mjs"
+          run_check "oss-ready" "${ACTION_ROOT}/.agents/skills/oss-ready/scripts/oss-ready.mjs" --min-score "${MIN_SCORE:-0}"
         fi
         if [ "${CHECKS}" = "all" ] || [ "${CHECKS}" = "docs-drift" ]; then
           run_check "docs-drift" "${ACTION_ROOT}/.agents/skills/docs-drift/scripts/docs-drift.mjs"

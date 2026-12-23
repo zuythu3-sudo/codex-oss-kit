@@ -171,3 +171,57 @@ test("nested foo/skills/bar/SKILL.md counts with a layout warning", () => {
   assert.equal(skills.status, "pass");
   assert.equal(layout.status, "warn");
 });
+
+test("score weights sum to 100 and every missed check has a fix", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "oss-ready-score-"));
+  write(root, "README.md", "too short\n");
+  const report = JSON.parse(run(root, ["--json"]).stdout);
+  const totalWeight = report.checks.reduce((sum, item) => sum + item.weight, 0);
+  assert.equal(totalWeight, 100);
+  assert.equal(report.maxScore, 100);
+  assert.ok(report.score >= 0 && report.score < 40);
+  assert.equal(report.grade, "F");
+  for (const item of report.checks) {
+    if (item.ok) assert.equal(item.fix, null);
+    else assert.ok(typeof item.fix === "string" && item.fix.length > 10, item.id);
+  }
+});
+
+test("complete repo with CI scores high and prints score line", () => {
+  const root = makeCompleteRepo();
+  write(root, ".github/workflows/ci.yml", "name: ci\non: [push]\n");
+  const json = JSON.parse(run(root, ["--json"]).stdout);
+  assert.equal(json.checks.find((item) => item.id === "ci").status, "pass");
+  // Only git-activity warnings can be missing in a temp dir (6 + 4 points).
+  assert.equal(json.score, 90);
+  assert.equal(json.grade, "A");
+  const text = run(root, ["--lang", "en"]);
+  assert.match(text.stdout, /Score: 90\/100 \(A\)/);
+});
+
+test("missing CI warns with a fix suggestion", () => {
+  const root = makeCompleteRepo();
+  const report = JSON.parse(run(root, ["--json"]).stdout);
+  const ci = report.checks.find((item) => item.id === "ci");
+  assert.equal(ci.status, "warn");
+  assert.match(ci.fix, /workflows\/ci\.yml/);
+});
+
+test("--min-score gates the exit code", () => {
+  const root = makeCompleteRepo();
+  write(root, ".github/workflows/ci.yml", "name: ci\non: [push]\n");
+  assert.equal(run(root, ["--min-score", "90"]).status, 0);
+  const gated = run(root, ["--min-score=95", "--lang", "en"]);
+  assert.equal(gated.status, 1);
+  assert.match(gated.stdout, /below --min-score 95/);
+  const json = JSON.parse(run(root, ["--json", "--min-score", "95"]).stdout);
+  assert.equal(json.ok, false);
+  assert.equal(json.minScore, 95);
+});
+
+test("fix suggestions are localized", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "oss-ready-fix-zh-"));
+  const text = run(root, ["--lang", "zh"]);
+  assert.match(text.stdout, /修复 \(\+12\): 添加 LICENSE/);
+  assert.match(text.stdout, /得分：\d+\/100/);
+});

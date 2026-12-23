@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-23
+
+### Added
+
+- `$oss-ready` now scores the repository 0–100 with a letter grade; every check carries a weight and each missed check prints one concrete fix with its point value (English and Chinese)
+- New CI-workflow check (`.github/workflows/*.yml`)
+- `--min-score` gate for the CLI and a matching `min-score` input on the GitHub Action
+- JSON report gains `score`, `maxScore`, `grade`, `minScore`, and per-check `weight`/`fix`
+
 ## 0.3.3 — 2026-08-13
 
 ### Changed

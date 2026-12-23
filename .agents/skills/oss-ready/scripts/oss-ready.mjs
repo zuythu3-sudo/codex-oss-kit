@@ -3,11 +3,15 @@
  * Audit a public repository for maintainer-readiness signals.
  *
  * Usage:
- *   node oss-ready.mjs [path] [--json] [--lang en|zh]
+ *   node oss-ready.mjs [path] [--json] [--lang en|zh] [--min-score 0-100]
+ *
+ * Every check carries a weight; the weights sum to 100. The report shows
+ * the earned score, a letter grade, and a concrete fix for each check
+ * that did not pass.
  *
  * Exit codes:
- *   0  no failing checks (warnings allowed)
- *   1  one or more failing checks, or the path is not a directory
+ *   0  no failing checks (warnings allowed) and score >= --min-score
+ *   1  failing checks, score below --min-score, or path is not a directory
  */
 
 import { execFileSync } from "node:child_process";
@@ -20,6 +24,7 @@ const WARN = "warn";
 
 const { flags, opts, positionals } = parseCli(process.argv.slice(2));
 const jsonMode = flags.has("json");
+const minScore = Math.min(100, Math.max(0, Number(opts["min-score"]) || 0));
 const lang = resolveLang(opts.lang);
 const rootArg = positionals[0] ?? ".";
 const root = path.resolve(rootArg);
@@ -38,7 +43,52 @@ const TITLES = {
   "skills-layout": { en: "Skills use a recommended layout", zh: "Skill 使用推荐目录" },
   "recent-activity": { en: "Recent git activity", zh: "近期 git 活动" },
   "commit-span": { en: "Commit history has a time span", zh: "提交历史有时间跨度" },
+  ci: { en: "CI workflow", zh: "CI 工作流" },
 };
+
+/** Weights sum to 100. Fail-level checks carry most of the score. */
+const WEIGHTS = {
+  license: 12,
+  readme: 12,
+  contributing: 8,
+  security: 8,
+  "agents-md": 8,
+  skills: 10,
+  changelog: 6,
+  gitignore: 4,
+  "issue-templates": 6,
+  "pr-template": 4,
+  "skills-layout": 4,
+  "recent-activity": 6,
+  "commit-span": 4,
+  ci: 8,
+};
+
+/** One concrete next step per check, shown when the check does not pass. */
+const FIXES = {
+  license: pair("Add a LICENSE file (e.g. MIT) so others may legally use the code.", "添加 LICENSE 文件（如 MIT），让别人能合法使用代码。"),
+  readme: pair("Write a README.md of at least a few paragraphs: what it does, install, usage, example.", "写一份至少几段的 README.md：做什么、怎么装、怎么用、示例。"),
+  contributing: pair("Add CONTRIBUTING.md: how to set up, run tests, and open a PR.", "添加 CONTRIBUTING.md：如何搭建环境、跑测试、提 PR。"),
+  security: pair("Add SECURITY.md saying how to report a vulnerability privately.", "添加 SECURITY.md，说明如何私下报告漏洞。"),
+  "agents-md": pair("Add AGENTS.md with build/test commands and repo rules for coding agents.", "添加 AGENTS.md，写明构建/测试命令和仓库规则。"),
+  skills: pair("Add at least one skill at .agents/skills/<name>/SKILL.md.", "在 .agents/skills/<name>/SKILL.md 至少添加一个 skill。"),
+  changelog: pair("Add CHANGELOG.md and record each release; users check it before upgrading.", "添加 CHANGELOG.md 并记录每次发版；用户升级前会先看它。"),
+  gitignore: pair("Add a .gitignore for dependencies, build output, and local files.", "添加 .gitignore，忽略依赖、构建产物和本地文件。"),
+  "issue-templates": pair("Add .github/ISSUE_TEMPLATE/ forms so reports arrive with versions and repro steps.", "添加 .github/ISSUE_TEMPLATE/ 表单，让报告自带版本和复现步骤。"),
+  "pr-template": pair("Add .github/PULL_REQUEST_TEMPLATE.md with a short checklist.", "添加 .github/PULL_REQUEST_TEMPLATE.md，附简短检查清单。"),
+  "skills-layout": pair("Move skills under .agents/skills/<name>/SKILL.md so tools discover them.", "把 skill 移到 .agents/skills/<name>/SKILL.md，工具才能发现。"),
+  "recent-activity": pair("Land a real commit; a repo untouched for 45+ days looks abandoned.", "提交一次真实改动；45 天没动静的仓库看起来像被弃了。"),
+  "commit-span": pair("Keep committing over time; a single-day history reads as a throwaway repo.", "持续提交；只有一天历史的仓库看起来像一次性项目。"),
+  ci: pair("Add .github/workflows/ci.yml that runs your tests on push and pull requests.", "添加 .github/workflows/ci.yml，在 push 和 PR 时跑测试。"),
+};
+
+function gradeFor(score) {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
 
 function pair(en, zh) {
   return { en, zh };
@@ -398,6 +448,22 @@ const checks = [
       return { ok: true, text };
     },
   },
+  {
+    id: "ci",
+    level: WARN,
+    run() {
+      const dir = path.join(root, ".github", "workflows");
+      try {
+        const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/i.test(name));
+        if (files.length > 0) {
+          return { ok: true, text: found(`.github/workflows/${files.sort()[0]}`) };
+        }
+      } catch {
+        // fall through to missing
+      }
+      return { ok: false, text: missing(".github/workflows/*.yml") };
+    },
+  },
 ];
 
 function main() {
@@ -422,13 +488,18 @@ function main() {
       detail: t(lang, result.text),
       detail_en: result.text.en,
       status: result.ok ? "pass" : check.level,
+      weight: WEIGHTS[check.id] ?? 0,
+      fix: result.ok ? null : t(lang, FIXES[check.id]),
+      fix_en: result.ok ? null : FIXES[check.id].en,
     };
   });
 
   const failed = results.filter((item) => !item.ok && item.level === FAIL);
   const warned = results.filter((item) => !item.ok && item.level === WARN);
   const passed = results.filter((item) => item.ok);
-  const ok = failed.length === 0;
+  const score = results.reduce((sum, item) => sum + (item.ok ? item.weight : 0), 0);
+  const grade = gradeFor(score);
+  const ok = failed.length === 0 && score >= minScore;
 
   const jsonResults = results.map((item) => ({
     id: item.id,
@@ -437,12 +508,18 @@ function main() {
     ok: item.ok,
     detail: item.detail_en,
     status: item.status,
+    weight: item.weight,
+    fix: item.fix_en,
   }));
 
   const report = {
     ok,
     root,
     lang,
+    score,
+    maxScore: 100,
+    grade,
+    minScore,
     summary: {
       pass: passed.length,
       warn: warned.length,
@@ -463,17 +540,31 @@ function main() {
     process.stdout.write(`${lang === "zh" ? "根目录" : "root"}: ${root}\n\n`);
     for (const item of results) {
       process.stdout.write(`[${mark(item)}] ${item.title} — ${item.detail}\n`);
+      if (!item.ok && item.fix) {
+        process.stdout.write(`       ${lang === "zh" ? "修复" : "fix"} (+${item.weight}): ${item.fix}\n`);
+      }
     }
     process.stdout.write(
       lang === "zh"
         ? `\n${passed.length} 项通过，${warned.length} 项警告，${failed.length} 项失败\n`
         : `\n${passed.length} passed, ${warned.length} warning(s), ${failed.length} failing\n`,
     );
-    if (!ok) {
+    process.stdout.write(
+      lang === "zh"
+        ? `得分：${score}/100（${grade}）\n`
+        : `Score: ${score}/100 (${grade})\n`,
+    );
+    if (failed.length > 0) {
       process.stdout.write(
         lang === "zh"
           ? "先修好失败项，再把这个仓库称为 OSS-ready。\n"
           : "Fix failing checks before calling this repository OSS-ready.\n",
+      );
+    } else if (score < minScore) {
+      process.stdout.write(
+        lang === "zh"
+          ? `得分低于 --min-score ${minScore}。\n`
+          : `Score is below --min-score ${minScore}.\n`,
       );
     }
   }

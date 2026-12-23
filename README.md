@@ -15,7 +15,7 @@ Open-source maintenance is repetitive: check that the repo still looks maintaine
 
 | Skill | Job | Kind |
 | --- | --- | --- |
-| `$oss-ready` | Audit license, README, security policy, `AGENTS.md`, templates, skills, and git activity | Local script |
+| `$oss-ready` | Score a repo 0–100 (license, README, security policy, `AGENTS.md`, templates, skills, CI, git activity) with a fix for every missed check | Local script |
 | `$docs-drift` | Check README commands against npm/yarn/pnpm/bun, Node, Python, Make, Cargo, Go, and local scripts | Local script |
 | `$issue-triage` | Draft labels and a first reply | Draft only |
 | `$pr-first-pass` | Summarize a PR and list risks | Draft only |
@@ -40,6 +40,12 @@ node .agents/skills/oss-ready/scripts/oss-ready.mjs . --lang en
 
 `--lang` accepts `en` or `zh`. If omitted, the tools follow `LANG` / `LC_ALL`. JSON output stays English so scripts can rely on it.
 
+Every oss-ready check carries a weight (they sum to 100). The report ends with a score and grade, and each missed check prints one concrete fix with the points it is worth. Gate CI on it with `--min-score`:
+
+```bash
+node .agents/skills/oss-ready/scripts/oss-ready.mjs . --min-score 80
+```
+
 Saved sample reports:
 
 - [English](examples/sample-oss-ready.en.txt)
@@ -62,13 +68,13 @@ Existing `AGENTS.md` and skill folders are left alone unless you pass `--force`.
 - uses: actions/checkout@v7
   with:
     fetch-depth: 0
-- uses: zuythu3-sudo/codex-oss-kit@v0.3.3
+- uses: zuythu3-sudo/codex-oss-kit@v0.4.0
   with:
     checks: all
     lang: auto
 ```
 
-`checks` is `all`, `oss-ready`, or `docs-drift`. `lang` is `auto`, `en`, or `zh`. Reports appear in the job summary. The Action does not call a model API.
+`checks` is `all`, `oss-ready`, or `docs-drift`. `lang` is `auto`, `en`, or `zh`. `min-score` (default `0`) fails the job when the oss-ready score drops below it. Reports appear in the job summary. The Action does not call a model API.
 
 A copy-paste workflow is in [`examples/maintainer-check.yml`](examples/maintainer-check.yml).
 
