@@ -5,13 +5,46 @@
 [![CI](https://github.com/zuythu3-sudo/codex-oss-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/zuythu3-sudo/codex-oss-kit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-给开源维护者用的本地 Codex 技能包。
+在新贡献者复制安装命令之前，先检查文档里的脚本和路径。这个工具包还能检查开源仓库配置，并让 Codex 在本地起草 Issue 回复、PR 评审意见和发布说明。
 
-沿用常见的 Codex 仓库布局：`AGENTS.md`、仓库内 skills、可选 GitHub Action。检查在本地跑。未经人确认具体文本，不会发到 GitHub。
+**[本地演示](#本地演示) · [真实案例](examples/reports/docs-drift.md) · [在 GitHub Actions 中使用](#github-action)**
 
-## 用来干什么
+## 本地演示
 
-开源维护是重复劳动：看仓库还像不像在维护、README 命令还对不对、分流 issue、扫一眼 PR、起草 changelog。这个工具包把这些事收成可测试的小流程。
+在本仓库根目录运行下方命令。需要 Node.js 18+ 和 npm，无需安装依赖或提供 API 密钥。
+
+```sh
+npm run demo
+```
+
+根目录下有 `build` 脚本，但文档让读者先进入 `web`，那里对应的脚本叫 `bundle`。演示依次检查[有误的文档](examples/docs-drift/README.md#L13)和[修正后的文档](examples/docs-drift/fixed.md#L13)，不会执行其中的命令。
+
+```text
+[失败] README.md:13 [web] npm run build — package.json 没有 scripts.build
+[通过] fixed.md:13 [web] npm run bundle — package.json 中存在 scripts.bundle
+```
+
+第一条失败符合预期。两次结果都符合预期时，演示返回成功。示例只包含检查所需的包配置，省略了网页应用和打包工具。
+
+## 检查自己的文档
+
+在工具包根目录运行以下命令。把 `.` 换成你拥有或有权维护的仓库路径。
+
+```sh
+node .agents/skills/docs-drift/scripts/docs-drift.mjs . --lang zh
+node .agents/skills/docs-drift/scripts/docs-drift.mjs . --file README.zh-CN.md --json
+```
+
+- 默认检查根目录的 README。用 `--file` 指定一份 Markdown 文档，路径相对于仓库根目录。
+- 每个代码块从根目录开始。遇到 `cd web` 或 `cd web && npm test` 时，检查器会在该代码块内切换目录。报告给出行号和工作目录。
+- 目录不存在时只报告一次错误。动态路径、仓库外路径或新克隆的项目会让检查器跳过当前块的后续命令。请查看忽略数量，尤其要留意检查数为零的结果。
+- 静态检查只核对脚本名称和路径，无法判断命令运行结果，也不能解释任意 Shell 程序。
+
+在一次[数据库指南修复复测](examples/reports/docs-drift.md)中，检查器找到了第 260 行引用的缺失脚本。更正包配置后，同样的 8 项检查全部通过。
+
+## 维护技能
+
+修改安装指南时，可以请 Codex 使用 `$docs-drift`，逐项列出文件、行号和不匹配的命令，给出最小修改并复查。脚本也可单独运行。向 GitHub 发布内容前请先审阅草稿。
 
 | Skill | 做什么 | 类型 |
 | --- | --- | --- |
@@ -22,12 +55,9 @@
 | `$release-notes` | 根据 git 历史起草 changelog | 只起草 |
 | `$bootstrap-kit` | 把 skill 装进你拥有的另一个仓库 | 本地脚本 |
 
-## 快速开始
-
-需要 Node.js 18+。
+## 检查工具包本身
 
 ```bash
-npm test
 npm run check
 ```
 
@@ -52,8 +82,8 @@ oss-ready 每项检查都有权重（合计 100）。报告末尾给出得分和
 只用于你拥有或有权维护的仓库。
 
 ```bash
-npx --yes github:zuythu3-sudo/codex-oss-kit -- /path/to/your/repo --dry-run --lang zh
-npx --yes github:zuythu3-sudo/codex-oss-kit -- /path/to/your/repo --lang zh
+npx --yes github:zuythu3-sudo/codex-oss-kit#v0.5.0 /path/to/your/repo --dry-run --lang zh
+npx --yes github:zuythu3-sudo/codex-oss-kit#v0.5.0 /path/to/your/repo --lang zh
 ```
 
 已有 `AGENTS.md` 和 skill 目录默认不动。安装器拒绝把工具包装进它自己。
@@ -64,11 +94,14 @@ npx --yes github:zuythu3-sudo/codex-oss-kit -- /path/to/your/repo --lang zh
 - uses: actions/checkout@v7
   with:
     fetch-depth: 0
-- uses: zuythu3-sudo/codex-oss-kit@v0.4.0
+    persist-credentials: false
+- uses: zuythu3-sudo/codex-oss-kit@v0.5.0
   with:
     checks: all
     lang: zh
 ```
+
+默认检查 README。要改查另一份指南，可在 `with` 中添加 `docs-file: docs/guide.md`。直接复制[完整工作流](examples/maintainer-check.yml)即可启用。
 
 不调用模型 API。报告出现在 Actions 摘要里。
 
@@ -78,10 +111,10 @@ npx --yes github:zuythu3-sudo/codex-oss-kit -- /path/to/your/repo --lang zh
 - 只用于你拥有或有权维护的仓库
 - GitHub 评论、标签和发版仍由人确认
 
-## 谁在用
+## 可查验的使用记录
 
-- [zuythu3-sudo/codex-oss-kit](https://github.com/zuythu3-sudo/codex-oss-kit)
-- [zuythu3-sudo/repropack](https://github.com/zuythu3-sudo/repropack)
+- [本仓库的 CI](https://github.com/zuythu3-sudo/codex-oss-kit/actions/workflows/ci.yml) 在 Ubuntu 和 Windows 上运行测试。
+- 同一维护者的另一个仓库 [ReproPack](https://github.com/zuythu3-sudo/repropack/blob/179ed79e35bea01c152f5137c6d457952c274ff9/.github/workflows/ci.yml#L62-L75) 使用 v0.3.3 执行检查并输出中文报告。[查看运行记录](https://github.com/zuythu3-sudo/repropack/actions/runs/31704417657/job/94461250382)。
 
 ## 贡献
 

@@ -1,0 +1,4 @@
+{
+  "private": true,
+  "scripts": { "bundle": "esbuild src/index.js --bundle --outfile=dist/site.js" }
+}

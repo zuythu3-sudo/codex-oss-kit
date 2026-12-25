@@ -10,8 +10,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 const checker = path.join(repoRoot, ".agents/skills/docs-drift/scripts/docs-drift.mjs");
 
-function run(cwd) {
-  return spawnSync(process.execPath, [checker, cwd, "--json"], {
+function run(cwd, args = []) {
+  return spawnSync(process.execPath, [checker, cwd, "--json", ...args], {
     encoding: "utf8",
   });
 }
@@ -184,4 +184,128 @@ test("npm start and yarn build check package.json scripts", () => {
   const failed = badReport.findings.filter((item) => !item.ok);
   assert.equal(failed.length, 2);
   assert.ok(failed.every((item) => item.kind === "pkg-run"));
+});
+
+test("the demo catches a root-only script and accepts the actual web script", () => {
+  const demo = path.join(repoRoot, "examples", "docs-drift");
+  const broken = run(demo);
+  assert.equal(broken.status, 1, broken.stdout);
+  const failures = JSON.parse(broken.stdout).findings.filter((f) => !f.ok);
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].command, "npm run build");
+  assert.equal(failures[0].line, 13);
+  assert.equal(failures[0].cwd, "web");
+  const fixed = run(demo, ["--file", "fixed.md"]);
+  assert.equal(fixed.status, 0, fixed.stdout);
+  const report = JSON.parse(fixed.stdout);
+  assert.equal(report.readme, "fixed.md");
+  assert.ok(report.findings.some((f) => f.command === "npm run bundle" && f.ok));
+});
+
+test("nested docs after other languages flag missing scripts with arguments", (t) => {
+  const dir = tempRepo(t);
+  const guide = path.join(dir, "docs", "guide.md");
+  fs.mkdirSync(path.dirname(guide));
+  const lines = [
+    "```sql", "npm run not-a-command", "```", "", "Setup", "",
+    "~~~bash", "$ npm run db:create-migration -- --name demo", "~~~",
+  ];
+  fs.writeFileSync(guide, lines.join("\r\n"));
+  const args = ["--file=docs/guide.md"];
+  const missing = run(dir, args);
+  assert.equal(missing.status, 1, missing.stdout);
+  const report = JSON.parse(missing.stdout);
+  assert.equal(report.findings.length, 1);
+  assert.equal(report.findings[0].line, 8);
+  assert.match(report.findings[0].detail, /scripts.db:create-migration/);
+  writeScripts(dir, { "db:create-migration": "node create.js" });
+  const working = run(dir, args);
+  assert.equal(working.status, 0, working.stdout);
+  assert.equal(JSON.parse(working.stdout).summary.checked, 1);
+});
+
+function tempRepo(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docs-drift-cwd-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeScripts(dir, scripts) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ scripts }));
+}
+
+test("directory changes apply to chained commands, files and Make targets, then reset", (t) => {
+  const dir = tempRepo(t);
+  const child = path.join(dir, "my app");
+  writeScripts(dir, { root: "echo root" });
+  writeScripts(child, { "dev.local": "node main.js" });
+  fs.writeFileSync(path.join(child, "main.js"), "throw Error('must never run')");
+  fs.writeFileSync(path.join(child, "Makefile"), "build:\n\techo built\n");
+  writeReadme(dir, [
+    'cd "my app" && npm run dev.local', "node main.js", "make build",
+    "cd ..", "npm run root", "cd 'my app'", "```", "```sh", "npm run root",
+  ]);
+  const result = run(dir);
+  assert.equal(result.status, 0, result.stdout);
+  const findings = JSON.parse(result.stdout).findings;
+  assert.deepEqual(findings.filter((f) => f.kind === "pkg-run").map((f) => f.cwd), ["my app", ".", "."]);
+  assert.equal(findings.find((f) => f.command === "node main.js").cwd, "my app");
+});
+
+test("a missing cd produces one error, dynamic paths never fall back to root", (t) => {
+  const dir = tempRepo(t);
+  writeReadme(dir, [
+    "cd missing && npm run compile", "node no.js", "```", "```sh",
+    "cd <my-project>", "npm run dev", "```", "```sh",
+    "cd $APP_DIR", "npm test", "```", "```sh", "cd ..", "npm test",
+  ]);
+  const result = run(dir);
+  assert.equal(result.status, 1);
+  const failures = JSON.parse(result.stdout).findings.filter((f) => !f.ok);
+  assert.deepEqual(failures.map((f) => f.command), ["cd missing"]);
+});
+
+test("reject missing, non-Markdown and outside input instead of checking README", (t) => {
+  const dir = tempRepo(t);
+  writeReadme(dir, []);
+  writeScripts(dir, {});
+  for (const value of ["--file", "--file=", "--file=package.json", "--file=../guide.md", "--file=no.md"]) {
+    const result = run(dir, [value]);
+    assert.equal(result.status, 1);
+    assert.ok(JSON.parse(result.stdout).error);
+  }
+});
+
+test("directory links cannot move the check or the input outside the checkout", (t) => {
+  const dir = tempRepo(t);
+  const other = tempRepo(t);
+  writeReadme(other, ["npm test"]);
+  fs.symlinkSync(other, path.join(dir, "linked"), "junction");
+  writeReadme(dir, ["cd linked", "npm test"]);
+  const result = run(dir);
+  assert.equal(result.status, 0, result.stdout);
+  assert.equal(JSON.parse(result.stdout).summary.checked, 0);
+  assert.equal(run(dir, ["--file", "linked/README.md"]).status, 1);
+});
+
+test("a freshly cloned example does not require a nested checkout", (t) => {
+  const dir = tempRepo(t);
+  writeReadme(dir, [
+    "git clone https://example.org/example.git", "cd example", "npm test",
+    "```", "```sh", "npm run test-web", "npm run constructor",
+  ]);
+  writeScripts(dir, { "test-web": "node --test" });
+  const report = JSON.parse(run(dir).stdout);
+  assert.deepEqual(report.findings.filter((f) => !f.ok).map((f) => f.command), ["npm run constructor"]);
+  assert.equal(report.summary.checked, 2);
+});
+
+test("script names end at shell operators and retain test prefixes", (t) => {
+  const dir = tempRepo(t);
+  writeReadme(dir, ["pnpm test:watch", "npm run --silent test:watch", "npm run gone&&echo ok", "yarn gone;"]);
+  writeScripts(dir, { "test:watch": "node --test --watch" });
+  const report = JSON.parse(run(dir).stdout);
+  assert.equal(report.summary.checked, 4);
+  assert.deepEqual(report.findings.map((f) => f.ok), [true, true, false, false]);
 });

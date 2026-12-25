@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-12-25
+
+### Added
+
+- Check one Markdown guide with `--file` or the GitHub Action's `docs-file` input. Reports include a source line and working directory.
+- Run `npm run demo` to compare two versions of the same setup guide. See the [database guide replay](examples/reports/docs-drift.md) for a maintenance case.
+
+### Fixed
+
+- Keep shell commands after YAML, SQL and other fenced blocks. Resolve scripts, files and Make targets after a literal `cd` within the example.
+- Copy the language helper when the destination already has a shared skills directory without that file.
+
 ## 0.4.0 — 2026-12-23
 
 ### Added

@@ -1,0 +1,4 @@
+{
+  "private": true,
+  "scripts": { "build": "cd web && npm run bundle" }
+}

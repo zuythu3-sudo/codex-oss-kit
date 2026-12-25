@@ -18,6 +18,10 @@ inputs:
     description: "Report language: auto, en, or zh"
     required: false
     default: auto
+  docs-file:
+    description: Markdown file relative to the repository root. Defaults to the README.
+    required: false
+    default: ""
   min-score:
     description: "Fail oss-ready when the readiness score (0-100) is below this"
     required: false
@@ -32,6 +36,7 @@ runs:
         CHECK_PATH: ${{ inputs.path }}
         CHECKS: ${{ inputs.checks }}
         CHECK_LANG: ${{ inputs.lang }}
+        DOCS_FILE: ${{ inputs.docs-file }}
         MIN_SCORE: ${{ inputs.min-score }}
         ACTION_ROOT: ${{ github.action_path }}
       run: |
@@ -85,6 +90,10 @@ runs:
           run_check "oss-ready" "${ACTION_ROOT}/.agents/skills/oss-ready/scripts/oss-ready.mjs" --min-score "${MIN_SCORE:-0}"
         fi
         if [ "${CHECKS}" = "all" ] || [ "${CHECKS}" = "docs-drift" ]; then
-          run_check "docs-drift" "${ACTION_ROOT}/.agents/skills/docs-drift/scripts/docs-drift.mjs"
+          docs_args=()
+          if [ -n "${DOCS_FILE}" ]; then
+            docs_args=("--file=${DOCS_FILE}")
+          fi
+          run_check "docs-drift" "${ACTION_ROOT}/.agents/skills/docs-drift/scripts/docs-drift.mjs" "${docs_args[@]}"
         fi
         exit "$status"
