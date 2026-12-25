@@ -9,12 +9,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseCli, resolveLang, t } from "../../_shared/i18n.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kitSkillsRoot = path.resolve(here, "..", "..");
 const SKIP_SKILLS = new Set(["bootstrap-kit", "_shared"]);
 const DEFAULT_SKILLS = ["oss-ready", "docs-drift", "issue-triage", "pr-first-pass", "release-notes"];
+
+// A catalog may have copied only the installer. Do not partially populate a
+// target when the payload is missing. The installer never downloads it.
+if (!fs.existsSync(path.join(kitSkillsRoot, "_shared", "i18n.mjs")) ||
+    DEFAULT_SKILLS.some((name) => !fs.existsSync(path.join(kitSkillsRoot, name, "SKILL.md")))) {
+  const error = "The installer needs the full codex-oss-kit checkout. See https://github.com/zuythu3-sudo/codex-oss-kit#install-into-another-repository";
+  if (process.argv.includes("--json")) console.log(JSON.stringify({ ok: false, error }));
+  else console.error(error);
+  process.exit(1);
+}
+const { parseCli, resolveLang, t } = await import("../../_shared/i18n.mjs");
 
 const { flags, opts, positionals } = parseCli(process.argv.slice(2));
 const jsonMode = flags.has("json");
@@ -119,7 +129,7 @@ ${commandBlock}
 }
 
 function copyShared(destRoot) {
-  // Other tools can already use _shared. Both checkers need this specific file.
+  // Keep the helper for existing installations of the pre-standalone checkers.
   const source = path.join(kitSkillsRoot, "_shared", "i18n.mjs");
   const folder = path.join(destRoot, ".agents", "skills", "_shared");
   const dest = path.join(folder, "i18n.mjs");

@@ -13,10 +13,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { examples, literalDirectory } from "./markdown.mjs";
-import { parseCli, resolveLang, t } from "../../_shared/i18n.mjs";
+import { parseCli, resolveLang, t } from "./i18n.mjs";
 
-// Keep --file local to this skill. Other skills may have installed an older
-// shared parser that only knows --lang and would silently check README.md.
+// Only the documentation checker takes a Markdown file argument.
 function parseArgs(args) {
   const rest = [];
   let file;
