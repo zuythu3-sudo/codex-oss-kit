@@ -15,7 +15,7 @@ Find README instructions that no longer match the repository.
 
 ## Steps
 
-1. Run the checker:
+1. Run the checker with Node.js 18 or later. If this skill was installed separately, locate `scripts/docs-drift.mjs` relative to this SKILL.md and use its absolute path in place of the example path. Keep the target repository as the working directory.
 
 ```bash
 node .agents/skills/docs-drift/scripts/docs-drift.mjs .

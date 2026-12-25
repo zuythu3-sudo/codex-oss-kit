@@ -7,9 +7,13 @@
 
 在新贡献者复制安装命令之前，先检查文档里的脚本和路径。这个工具包还能检查开源仓库配置，并让 Codex 在本地起草 Issue 回复、PR 评审意见和发布说明。
 
-**[本地演示](#本地演示) · [真实案例](examples/reports/docs-drift.md) · [在 GitHub Actions 中使用](#github-action)**
+**[在线试用](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh) · [真实案例](examples/reports/docs-drift.md) · [在 GitHub Actions 中使用](#github-action)**
 
 ## 本地演示
+
+在[浏览器演示页](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh)试试第 6 行的修复建议，也可以打开自己的 Markdown 和最多两份包配置。页面只检查包脚本，文件内容留在浏览器里。
+
+[![浏览器发现 web 包缺少 build 脚本，并给出修改建议](https://zuythu3-sudo.github.io/codex-oss-kit/preview.png)](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh)
 
 在本仓库根目录运行下方命令。需要 Node.js 18+ 和 npm，无需安装依赖或提供 API 密钥。
 
@@ -78,6 +82,8 @@ oss-ready 每项检查都有权重（合计 100）。报告末尾给出得分和
 - [中文](examples/sample-oss-ready.zh.txt)
 
 ## 装进另一个仓库
+
+只需要一个检查器时，可从当前 main 分支把 [docs-drift](.agents/skills/docs-drift) 或 [oss-ready](.agents/skills/oss-ready) 整个文件夹复制到项目的 `.agents/skills/` 下。两者均可用 Node.js 18+ 离线运行。v0.5.0 标签仍依赖共享文件，使用该版本请按下方命令完整安装。
 
 只用于你拥有或有权维护的仓库。
 

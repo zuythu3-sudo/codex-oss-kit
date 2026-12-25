@@ -7,9 +7,13 @@
 
 Check the commands in a contributor guide before someone copies a broken example. This kit also checks repository setup and gives Codex local skills for issue triage, pull request review and release notes.
 
-**[Try the example](#try-it) · [See a real documentation fix](examples/reports/docs-drift.md) · [Use in GitHub Actions](#github-action)**
+**[Try it in your browser](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en) · [See a real documentation fix](examples/reports/docs-drift.md) · [Use in GitHub Actions](#github-action)**
 
 ## Try it
+
+The [browser demo](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en) checks package scripts in pasted Markdown. Try the suggested fix on line 6, or open a README and up to two package manifests. Files stay in the browser.
+
+[![The browser checker flags a build script missing from the web package and offers a correction](https://zuythu3-sudo.github.io/codex-oss-kit/preview.png)](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en)
 
 From a checkout of this repository, run the demo with Node.js 18+ and npm. No dependency install or API key is needed.
 
@@ -82,6 +86,8 @@ Saved sample reports:
 - [中文](examples/sample-oss-ready.zh.txt)
 
 ## Install into another repository
+
+For one standalone checker, copy the entire [docs-drift](.agents/skills/docs-drift) or [oss-ready](.agents/skills/oss-ready) folder from the current main branch into your project's `.agents/skills/` directory. Both work offline with Node.js 18+. The v0.5.0 tag still needs the shared helper, so use the full installer below for that release.
 
 Only use this on a repository you own or are authorized to maintain.
 

@@ -22,7 +22,7 @@ Run a local, read-only audit of maintainer-readiness signals.
 ## Steps
 
 1. Confirm the target path. Default is the current repository root.
-2. Run the checker:
+2. Run the checker with Node.js 18 or later. If installed separately, locate `scripts/oss-ready.mjs` relative to this SKILL.md and use its absolute path in place of the example path. Keep the target repository as the working directory.
 
 ```bash
 node .agents/skills/oss-ready/scripts/oss-ready.mjs .

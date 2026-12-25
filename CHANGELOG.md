@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Try package script checks in the [browser demo](https://zuythu3-sudo.github.io/codex-oss-kit/).
+- Install `docs-drift` or `oss-ready` as a standalone skill. The full installer now reports missing source folders before it writes any files.
+
 ## 0.5.0 — 2026-12-25
 
 ### Added

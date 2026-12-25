@@ -22,7 +22,8 @@ Install this kit into a repository you own or are authorized to maintain.
 ## Steps
 
 1. Confirm the target path.
-2. Run:
+2. Check for a complete kit checkout. A standalone copy of this installer has no sibling skills to copy. If they are missing, refer to the [full kit installer](https://github.com/zuythu3-sudo/codex-oss-kit#install-into-another-repository) and start with its dry run. Do not download code without authorization.
+3. From the complete checkout, run the installer.
 
 ```bash
 node .agents/skills/bootstrap-kit/scripts/bootstrap-kit.mjs <target>
@@ -40,8 +41,8 @@ Overwrite existing files only when the user asked:
 node .agents/skills/bootstrap-kit/scripts/bootstrap-kit.mjs <target> --force
 ```
 
-3. Show what was copied, skipped, or written.
-4. Tell the user to open the target in Codex and try `$oss-ready`.
+4. Show what was copied, skipped, or written.
+5. Tell the user to open the target in Codex and try `$oss-ready`.
 
 ## Rules
 

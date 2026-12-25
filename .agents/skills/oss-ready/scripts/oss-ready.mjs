@@ -17,7 +17,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { parseCli, resolveLang, t } from "../../_shared/i18n.mjs";
+import { parseCli, resolveLang, t } from "./i18n.mjs";
 
 const FAIL = "fail";
 const WARN = "warn";

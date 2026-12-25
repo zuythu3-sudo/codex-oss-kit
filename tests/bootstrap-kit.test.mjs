@@ -14,6 +14,46 @@ function run(target, extra = []) {
   return spawnSync(process.execPath, [script, target, ...extra], { encoding: "utf8" });
 }
 
+for (const name of ["docs-drift", "oss-ready"]) {
+  test(`${name} works when a directory installs only that one skill`, (t) => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "kit single skill-"));
+    t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+    const folder = path.join(temp, "skills", name);
+    fs.cpSync(path.join(repoRoot, ".agents", "skills", name), folder, { recursive: true });
+    const installed = path.join(folder, "scripts", name + ".mjs");
+    const result = spawnSync(process.execPath, [installed, repoRoot, "--json", "--lang", "zh"], {
+      cwd: temp, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.lang, "zh");
+    assert.equal(report.ok, true);
+    if (name === "docs-drift") assert.ok(report.summary.checked > 0);
+    else assert.ok(report.checks.length > 0);
+  });
+}
+
+test("standalone language helpers stay in sync with the kit", () => {
+  const skills = path.join(repoRoot, ".agents", "skills");
+  const read = (relative) => fs.readFileSync(path.join(skills, relative), "utf8").replaceAll("\r\n", "\n");
+  for (const name of ["docs-drift", "oss-ready"]) {
+    assert.equal(read(name + "/scripts/i18n.mjs"), read("_shared/i18n.mjs"), "Run node scripts/sync-helpers.mjs");
+  }
+});
+
+test("an isolated installer explains how to get the full kit and writes nothing", (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "kit-only-installer-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const dest = path.join(temp, "target");
+  const folder = path.join(temp, "skills", "bootstrap-kit");
+  fs.mkdirSync(dest);
+  fs.cpSync(path.join(repoRoot, ".agents/skills/bootstrap-kit"), folder, { recursive: true });
+  const result = spawnSync(process.execPath, [path.join(folder, "scripts/bootstrap-kit.mjs"), dest, "--json"], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(JSON.parse(result.stdout).error, /full codex-oss-kit checkout/);
+  assert.deepEqual(fs.readdirSync(dest), []);
+});
+
 test("dry-run does not write files", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bootstrap-dry-"));
   const result = run(root, ["--dry-run", "--json"]);
