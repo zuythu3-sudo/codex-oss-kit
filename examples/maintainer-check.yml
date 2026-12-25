@@ -1,22 +1,24 @@
 # Copy into another repository you own:
 #   .github/workflows/codex-oss-kit.yml
 #
-# name: maintainer-check
-# on:
-#   push:
-#     branches: [main]
-#   pull_request:
-# permissions:
-#   contents: read
-#   # required so the job can read the checkout only
-# jobs:
-#   check:
-#     runs-on: ubuntu-latest
-#     steps:
-#       - uses: actions/checkout@v7
-#         with:
-#           fetch-depth: 0
-#       - uses: zuythu3-sudo/codex-oss-kit@v0.4.0
-#         with:
-#           checks: all
-#           lang: auto
+name: maintainer-check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: zuythu3-sudo/codex-oss-kit@v0.5.0
+        with:
+          checks: all
+          lang: auto
+          # To check one guide instead of README.md, set the path below.
+          # docs-file: docs/guide.md

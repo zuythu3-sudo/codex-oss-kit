@@ -1,6 +1,6 @@
 {
   "name": "codex-oss-kit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": false,
   "description": "Local Codex skills for open-source maintainers: repo readiness, README drift checks, and draft-only issue/PR/release workflows.",
   "type": "module",
@@ -15,6 +15,7 @@
     "codex-oss-kit": "./.agents/skills/bootstrap-kit/scripts/bootstrap-kit.mjs"
   },
   "scripts": {
+    "demo": "node examples/docs-drift/demo.mjs",
     "oss-ready": "node .agents/skills/oss-ready/scripts/oss-ready.mjs .",
     "docs-drift": "node .agents/skills/docs-drift/scripts/docs-drift.mjs .",
     "bootstrap": "node .agents/skills/bootstrap-kit/scripts/bootstrap-kit.mjs",

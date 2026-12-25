@@ -119,17 +119,27 @@ ${commandBlock}
 }
 
 function copyShared(destRoot) {
-  const source = path.join(kitSkillsRoot, "_shared");
-  const dest = path.join(destRoot, ".agents", "skills", "_shared");
+  // Other tools can already use _shared. Both checkers need this specific file.
+  const source = path.join(kitSkillsRoot, "_shared", "i18n.mjs");
+  const folder = path.join(destRoot, ".agents", "skills", "_shared");
+  const dest = path.join(folder, "i18n.mjs");
   if (!fs.existsSync(source)) {
     return { name: "_shared", action: "missing-source", ok: false };
   }
-  if (fs.existsSync(dest) && !force) {
+  const shared = fs.lstatSync(folder, { throwIfNoEntry: false });
+  const helper = shared?.isDirectory() && fs.lstatSync(dest, { throwIfNoEntry: false });
+  if ((shared && !shared.isDirectory()) || (helper && !helper.isFile())) {
+    fail(t(lang, {
+      en: "Cannot install _shared/i18n.mjs. Expected a regular directory and file.",
+      zh: "无法安装 _shared/i18n.mjs。请确认 _shared 是普通目录，i18n.mjs 是普通文件。",
+    }));
+  }
+  if (helper && !force) {
     return { name: "_shared", action: "skipped", ok: true, detail: "already exists" };
   }
   if (!dryRun) {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.cpSync(source, dest, { recursive: true, force });
+    fs.mkdirSync(folder, { recursive: true });
+    fs.copyFileSync(source, dest, force ? 0 : fs.constants.COPYFILE_EXCL);
   }
   return { name: "_shared", action: dryRun ? "would-copy" : "copied", ok: true };
 }

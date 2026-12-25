@@ -3,7 +3,7 @@
  * Check README commands against files and package manifests in this repository.
  *
  * Usage:
- *   node docs-drift.mjs [path] [--json] [--lang en|zh]
+ *   node docs-drift.mjs [path] [--file docs/guide.md] [--json] [--lang en|zh]
  *
  * Checks local npm/yarn/pnpm/bun scripts, relative interpreter files,
  * Makefile targets, Cargo/Go manifests, and local script paths.
@@ -12,9 +12,28 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { examples, literalDirectory } from "./markdown.mjs";
 import { parseCli, resolveLang, t } from "../../_shared/i18n.mjs";
 
-const { flags, opts, positionals } = parseCli(process.argv.slice(2));
+// Keep --file local to this skill. Other skills may have installed an older
+// shared parser that only knows --lang and would silently check README.md.
+function parseArgs(args) {
+  const rest = [];
+  let file;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--file") {
+      file = args[i + 1] && !args[i + 1].startsWith("-") ? args[++i] : "";
+    } else if (arg.startsWith("--file=")) {
+      file = arg.slice("--file=".length);
+    } else {
+      rest.push(arg);
+    }
+  }
+  return { ...parseCli(rest), file };
+}
+
+const { flags, opts, positionals, file: inputFile } = parseArgs(process.argv.slice(2));
 const jsonMode = flags.has("json");
 const lang = resolveLang(opts.lang);
 const rootArg = positionals[0] ?? ".";
@@ -30,106 +49,81 @@ const PACKAGE_MANAGER_RESERVED = new Set([
   "version", "why", "workspace", "workspaces", "x",
 ]);
 
-function existsHere(relative) {
-  const resolved = resolveLocal(relative);
-  return Boolean(resolved && fs.existsSync(resolved));
-}
-
-function resolveLocal(relative) {
-  if (!relative) return null;
-  const posix = relative.replace(/\\/g, "/");
-  if (posix === "." || posix === "./") {
-    return root;
+// Resolve relative to this example's directory, always inside the checkout.
+// Skip links rather than reading through them into a different project.
+function projectAt(directory) {
+  function resolveLocal(relative) {
+    if (!relative || /^(?:[\\/]|[a-z]+:|~[\\/])/i.test(relative)) return null;
+    const resolved = path.resolve(directory, relative.replace(/\\/g, "/"));
+    const rel = path.relative(root, resolved);
+    if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) return null;
+    let current = root;
+    for (const segment of rel.split(path.sep)) {
+      current = path.join(current, segment);
+      try {
+        if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return null;
+      } catch {
+        return null;
+      }
+    }
+    return resolved;
   }
-  const cleaned = posix.replace(/^\.\//, "");
-  if (
-    !cleaned ||
-    cleaned.startsWith("http://") ||
-    cleaned.startsWith("https://") ||
-    cleaned.startsWith("~/") ||
-    path.isAbsolute(cleaned)
-  ) {
-    return null;
-  }
-  const resolved = path.resolve(root, cleaned);
-  const rel = path.relative(root, resolved);
-  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
-  return resolved;
-}
 
-function readIfFile(relative) {
-  const resolved = resolveLocal(relative);
-  if (!resolved || !fs.existsSync(resolved)) return null;
+  function existsHere(relative) {
+    const file = resolveLocal(relative);
+    return Boolean(file && fs.existsSync(file));
+  }
+
+  function readIfFile(relative) {
+    const file = resolveLocal(relative);
+    try {
+      return file && fs.statSync(file, { throwIfNoEntry: false })?.isFile()
+        ? fs.readFileSync(file, "utf8") : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function listNames(relative) {
+    const dir = resolveLocal(relative);
+    try {
+      return dir ? fs.readdirSync(dir) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  let scripts = {};
   try {
-    if (!fs.statSync(resolved).isFile()) return null;
-    return fs.readFileSync(resolved, "utf8");
+    const pkg = JSON.parse(readIfFile("package.json") ?? "{}");
+    if (pkg?.scripts && typeof pkg.scripts === "object") scripts = pkg.scripts;
   } catch {
-    return null;
+    // Malformed manifests have no verifiable scripts.
   }
+  const targets = new Set();
+  for (const name of ["Makefile", "makefile", "GNUmakefile"]) {
+    const text = readIfFile(name);
+    if (!text) continue;
+    for (const line of text.split(/\r?\n/)) {
+      const match = line.match(/^([A-Za-z0-9][A-Za-z0-9._-]*):/);
+      if (match) targets.add(match[1]);
+    }
+  }
+  return { resolveLocal, existsHere, readIfFile, listNames, scripts, targets };
 }
 
-function listNames(relative) {
-  const dir = relative === "." || relative === "./" ? root : resolveLocal(relative);
-  if (!dir || !fs.existsSync(dir)) return [];
-  try {
-    if (!fs.statSync(dir).isDirectory()) return [];
-    return fs.readdirSync(dir);
-  } catch {
-    return [];
-  }
-}
-
-function readReadme() {
-  for (const name of ["README.md", "README.MD", "Readme.md", "readme.md"]) {
-    const file = path.join(root, name);
-    if (fs.existsSync(file)) return { name, text: fs.readFileSync(file, "utf8") };
+function readDocument(project) {
+  const names = inputFile === undefined
+    ? ["README.md", "README.MD", "Readme.md", "readme.md"] : [inputFile];
+  for (const name of names) {
+    if (!/\.(?:md|markdown)$/i.test(name)) continue;
+    const text = project.readIfFile(name);
+    if (text !== null) return { name, text };
   }
   return null;
 }
 
-function extractFencedCommands(markdown) {
-  const blocks = [
-    ...markdown.matchAll(/```(?:bash|sh|shell|zsh|powershell|pwsh|console|text)?\s*\n([\s\S]*?)```/gi),
-  ];
-  /** @type {string[]} */
-  const commands = [];
-  for (const match of blocks) {
-    for (const line of match[1].split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      commands.push(trimmed.replace(/^\$\s+/, "").replace(/^PS>[.\s]*/, ""));
-    }
-  }
-  return commands;
-}
-
-function packageScripts() {
-  const file = path.join(root, "package.json");
-  if (!fs.existsSync(file)) return {};
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    return parsed.scripts && typeof parsed.scripts === "object" ? parsed.scripts : {};
-  } catch {
-    return {};
-  }
-}
-
-function makefileTargets() {
-  /** @type {Set<string>} */
-  const targets = new Set();
-  for (const name of ["Makefile", "makefile", "GNUmakefile"]) {
-    const file = path.join(root, name);
-    if (!fs.existsSync(file)) continue;
-    const text = fs.readFileSync(file, "utf8");
-    for (const line of text.split(/\r?\n/)) {
-      const match = line.match(/^([A-Za-z0-9][A-Za-z0-9._-]*):/);
-      if (match && match[1] !== ".PHONY") targets.add(match[1]);
-    }
-  }
-  return targets;
-}
-
-function hasPythonTests() {
+function hasPythonTests({ existsHere, readIfFile, listNames }) {
   if (
     existsHere("pytest.ini") ||
     existsHere("conftest.py") ||
@@ -158,10 +152,6 @@ function firstToken(command) {
   return match ? match[2] || match[3] || match[4] : "";
 }
 
-/**
- * @param {string} name
- * @param {Record<string, string>} scripts
- */
 function pair(en, zh) {
   return { en, zh };
 }
@@ -175,19 +165,15 @@ function missingText(name) {
 }
 
 function scriptCheck(name, scripts) {
-  return scripts[name]
+  return Object.hasOwn(scripts, name) && typeof scripts[name] === "string" && scripts[name].trim()
     ? { kind: "pkg-run", ok: true, text: pair(`package.json scripts.${name} exists`, `package.json 中存在 scripts.${name}`) }
     : { kind: "pkg-run", ok: false, text: pair(`package.json has no scripts.${name}`, `package.json 没有 scripts.${name}`) };
 }
 
-/**
- * @param {string} command
- * @param {Record<string, string>} scripts
- * @param {Set<string>} targets
- */
-function inspect(command, scripts, targets) {
-  const npmRun = command.match(/^(?:npm(?:\.cmd)?|yarn|pnpm|bun)\s+run\s+([A-Za-z0-9:_-]+)/);
-  if (npmRun) {
+function inspect(command, project) {
+  const { scripts, targets, existsHere, resolveLocal } = project;
+  const npmRun = command.match(/^(?:npm(?:\.cmd)?|yarn|pnpm|bun)\s+run\s+(?:--silent\s+)?([A-Za-z0-9:_.-]+)(?=\s|[;&|]|$)/);
+  if (npmRun && !npmRun[1].startsWith("-")) {
     return scriptCheck(npmRun[1], scripts);
   }
 
@@ -199,7 +185,7 @@ function inspect(command, scripts, targets) {
       : { kind: "bun-test", ok: false, text: pair("no package.json, bun.lock, or bun.lockb", "没有 package.json、bun.lock 或 bun.lockb") };
   }
 
-  if (/^(?:npm(?:\.cmd)?|yarn|pnpm)\s+test\b/.test(command)) {
+  if (/^(?:npm(?:\.cmd)?|yarn|pnpm)\s+test(?=\s|[;&|]|$)/.test(command)) {
     return scripts.test
       ? { kind: "pkg-test", ok: true, text: pair("package.json scripts.test exists", "package.json 中存在 scripts.test") }
       : { kind: "pkg-test", ok: false, text: pair("package.json has no scripts.test", "package.json 没有 scripts.test") };
@@ -225,10 +211,10 @@ function inspect(command, scripts, targets) {
     return { kind: "pkg-install", ok: true, text: pair("install command, not a repo script", "安装命令，不是仓库脚本") };
   }
 
-  const pkgShorthand = command.match(/^(?:yarn|pnpm|bun)\s+([A-Za-z0-9:_-]+)/);
+  const pkgShorthand = command.match(/^(?:yarn|pnpm|bun)\s+([A-Za-z0-9:_.-]+)(?=\s|[;&|]|$)/);
   if (pkgShorthand) {
     const name = pkgShorthand[1];
-    if (!PACKAGE_MANAGER_RESERVED.has(name)) {
+    if (!name.startsWith("-") && !PACKAGE_MANAGER_RESERVED.has(name)) {
       return scriptCheck(name, scripts);
     }
   }
@@ -268,7 +254,7 @@ function inspect(command, scripts, targets) {
   }
 
   if (/^(?:python3?|py(?:\s+-3)?)\s+-m\s+pytest\b/.test(command) || /^pytest\b/.test(command)) {
-    return hasPythonTests()
+    return hasPythonTests(project)
       ? { kind: "pytest", ok: true, text: pair("python test layout exists", "已找到 Python 测试布局") }
       : { kind: "pytest", ok: false, text: pair("no pytest.ini, conftest.py, pytest config, or Python test files", "没有 pytest.ini、conftest.py、pytest 配置或 Python 测试文件") };
   }
@@ -284,15 +270,15 @@ function inspect(command, scripts, targets) {
       : { kind: "make", ok: false, text: pair(`Makefile has no target ${name}`, `Makefile 没有目标 ${name}`) };
   }
   if (/^make\s*$/.test(command)) {
-    return fs.existsSync(path.join(root, "Makefile")) ||
-      fs.existsSync(path.join(root, "makefile")) ||
-      fs.existsSync(path.join(root, "GNUmakefile"))
+    return existsHere("Makefile") ||
+      existsHere("makefile") ||
+      existsHere("GNUmakefile")
       ? { kind: "make", ok: true, text: pair("Makefile exists", "已找到 Makefile") }
       : { kind: "make", ok: false, text: pair("no Makefile", "没有 Makefile") };
   }
 
   if (/^cargo\s+(?:test|build|run|check|clippy|fmt)\b/.test(command)) {
-    return fs.existsSync(path.join(root, "Cargo.toml"))
+    return existsHere("Cargo.toml")
       ? { kind: "cargo", ok: true, text: pair("Cargo.toml exists", "已找到 Cargo.toml") }
       : { kind: "cargo", ok: false, text: pair("no Cargo.toml", "没有 Cargo.toml") };
   }
@@ -312,7 +298,7 @@ function inspect(command, scripts, targets) {
     }
   }
   if (/^go\s+(?:test|build|vet|mod)\b/.test(command)) {
-    return fs.existsSync(path.join(root, "go.mod"))
+    return existsHere("go.mod")
       ? { kind: "go", ok: true, text: pair("go.mod exists", "已找到 go.mod") }
       : { kind: "go", ok: false, text: pair("no go.mod", "没有 go.mod") };
   }
@@ -337,6 +323,48 @@ function inspect(command, scripts, targets) {
   return { kind: "ignored", ok: true, text: pair("not a local script or project command", "不是本地脚本或项目命令") };
 }
 
+function checkDocument(markdown, initial) {
+  const projects = new Map([[root, initial]]);
+  const findings = [];
+  const unknown = {
+    kind: "ignored", ok: true,
+    text: pair("unknown working directory, skipped", "工作目录不确定，已跳过"),
+  };
+  for (const block of examples(markdown)) {
+    let dir = root;
+    for (const { command, line } of block) {
+      const cwd = dir ? path.relative(root, dir).split(path.sep).join("/") || "." : null;
+      let result = unknown;
+      if (dir) {
+        if (!projects.has(dir)) projects.set(dir, projectAt(dir));
+        const project = projects.get(dir);
+        if (/^git\s+clone\s+/.test(command)) {
+          // A cloned tree might be unrelated and is not a subdirectory of
+          // this checkout. Skip its commands until the next fence.
+          dir = null;
+          result = inspect(command, project);
+        } else if (/^cd(?:\s|$)/.test(command)) {
+          const name = literalDirectory(command);
+          const next = project.resolveLocal(name);
+          dir = null;
+          if (next) {
+            const ok = fs.statSync(next, { throwIfNoEntry: false })?.isDirectory() ?? false;
+            if (ok) dir = next;
+            result = {
+              kind: "directory", ok,
+              text: ok ? existsText(name) : pair(`no directory ${name}`, `找不到目录 ${name}`),
+            };
+          }
+        } else {
+          result = inspect(command, project);
+        }
+      }
+      findings.push({ line, cwd, command, ...result, detail: result.text.en });
+    }
+  }
+  return findings;
+}
+
 function main() {
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
     const message = t(lang, { en: `Not a directory: ${root}`, zh: `不是目录：${root}` });
@@ -345,29 +373,19 @@ function main() {
     process.exit(1);
   }
 
-  const readme = readReadme();
+  const initial = projectAt(root);
+  const readme = readDocument(initial);
   if (!readme) {
-    const error = t(lang, { en: "missing README.md", zh: "缺少 README.md" });
+    const error = inputFile === undefined
+      ? t(lang, { en: "missing README.md", zh: "缺少 README.md" })
+      : t(lang, { en: "Expected a readable Markdown file inside the repository", zh: "请指定仓库内可读的 Markdown 文件" });
     const report = { ok: false, root, lang, error, findings: [] };
     if (jsonMode) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     else process.stdout.write(`docs-drift: ${error}\n`);
     process.exit(1);
   }
 
-  const scripts = packageScripts();
-  const targets = makefileTargets();
-  const commands = extractFencedCommands(readme.text);
-  const findings = commands.map((command) => {
-    const result = inspect(command, scripts, targets);
-    return {
-      command,
-      kind: result.kind,
-      ok: result.ok,
-      detail: result.text.en,
-      text: result.text,
-    };
-  });
-
+  const findings = checkDocument(readme.text, initial);
   const checked = findings.filter((item) => item.kind !== "ignored");
   const failed = checked.filter((item) => !item.ok);
   const ok = failed.length === 0;
@@ -378,11 +396,11 @@ function main() {
     lang,
     readme: readme.name,
     summary: {
-      commands: commands.length,
+      commands: findings.length,
       checked: checked.length,
       fail: failed.length,
     },
-    findings: findings.map(({ command, kind, ok, detail }) => ({ command, kind, ok, detail })),
+    findings: findings.map(({ text, ...item }) => item),
   };
 
   if (jsonMode) {
@@ -401,12 +419,13 @@ function main() {
     for (const item of findings) {
       if (item.kind === "ignored") continue;
       const mark = item.ok ? (lang === "zh" ? "通过" : "PASS") : lang === "zh" ? "失败" : "FAIL";
-      process.stdout.write(`[${mark}] ${item.command} — ${t(lang, item.text)}\n`);
+      const where = item.cwd === "." ? "" : ` [${item.cwd}]`;
+      process.stdout.write(`[${mark}] ${readme.name}:${item.line}${where} ${item.command} — ${t(lang, item.text)}\n`);
     }
     process.stdout.write(
       lang === "zh"
-        ? `\n已检查 ${checked.length} 条，失败 ${failed.length} 条，忽略 ${commands.length - checked.length} 条\n`
-        : `\n${checked.length} checked, ${failed.length} failing, ${commands.length - checked.length} ignored\n`,
+        ? `\n已检查 ${checked.length} 条，失败 ${failed.length} 条，忽略 ${findings.length - checked.length} 条\n`
+        : `\n${checked.length} checked, ${failed.length} failing, ${findings.length - checked.length} ignored\n`,
     );
   }
 

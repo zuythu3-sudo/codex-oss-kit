@@ -52,6 +52,50 @@ test("existing AGENTS.md is left alone without --force", () => {
   assert.equal(fs.readFileSync(path.join(root, "AGENTS.md"), "utf8"), "# keep me\n");
 });
 
+test("an existing _shared folder gets the missing helper without replacing local files", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bootstrap-shared-"));
+  const shared = path.join(root, ".agents/skills/_shared");
+  const local = path.join(shared, "local.mjs");
+  const helper = path.join(shared, "i18n.mjs");
+  fs.mkdirSync(shared, { recursive: true });
+  fs.writeFileSync(local, "export const local = true;\n");
+  fs.writeFileSync(path.join(root, "README.md"), "```sh\nnode demo.mjs\n```\n");
+  fs.writeFileSync(path.join(root, "demo.mjs"), "");
+
+  const preview = run(root, ["--dry-run", "--json"]);
+  assert.equal(preview.status, 0, preview.stderr);
+  const sharedPlan = JSON.parse(preview.stdout).skills.find((entry) => entry.name === "_shared");
+  assert.equal(sharedPlan.action, "would-copy");
+  assert.equal(fs.existsSync(helper), false);
+
+  const boot = run(root, ["--json"]);
+  assert.equal(boot.status, 0, boot.stderr || boot.stdout);
+  assert.equal(fs.readFileSync(local, "utf8"), "export const local = true;\n");
+  const checker = path.join(root, ".agents/skills/docs-drift/scripts/docs-drift.mjs");
+  const check = spawnSync(process.execPath, [checker, root, "--json"], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr || check.stdout);
+  assert.equal(JSON.parse(check.stdout).summary.checked, 1);
+
+  fs.appendFileSync(helper, "// local customization\n");
+  const again = run(root, ["--json"]);
+  assert.equal(again.status, 0, again.stderr || again.stdout);
+  assert.ok(JSON.parse(again.stdout).skills.every((entry) => entry.action === "skipped"));
+  assert.match(fs.readFileSync(helper, "utf8"), /local customization/);
+});
+
+test("a conflicting _shared file stops the install before writing skills or AGENTS.md", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bootstrap-conflict-"));
+  const skills = path.join(root, ".agents/skills");
+  fs.mkdirSync(skills, { recursive: true });
+  fs.writeFileSync(path.join(skills, "_shared"), "keep me");
+  const result = run(root, ["--json"]);
+  assert.equal(result.status, 1);
+  assert.match(JSON.parse(result.stdout).error, /_shared\/i18n\.mjs/);
+  assert.equal(fs.readFileSync(path.join(skills, "_shared"), "utf8"), "keep me");
+  assert.deepEqual(fs.readdirSync(skills), ["_shared"]);
+  assert.equal(fs.existsSync(path.join(root, "AGENTS.md")), false);
+});
+
 test("refuses to install into the kit repository itself", () => {
   const result = run(repoRoot, ["--json", "--lang", "en"]);
   assert.equal(result.status, 1);
