@@ -3,25 +3,87 @@
 const shell = new Set(["", "bash", "sh", "shell", "zsh", "powershell", "pwsh", "console", "text"]);
 
 export function* examples(markdown) {
+  // Keep this small scanner identical in the CLI and the browser playground.
+  // Only unquoted && connects simple commands. Other shell control operators
+  // make the rest of that expression opaque, including command substitutions.
+  function commands(lines, powershell) {
+    const result = [];
+    const parts = [];
+    let start, quote = "", depth = 0, opaque = false;
+    function append(text, line) {
+      if (!parts.length && !text.trim()) return;
+      if (!parts.length) start = line;
+      parts.push(text);
+    }
+    function finish() {
+      if (parts.length) result.push({ command: parts.join("").trim(), line: start });
+      parts.length = 0;
+      opaque = false;
+    }
+
+    for (const { raw, line } of lines) {
+      const text = parts.length ? raw : raw.trimStart().replace(/^(?:\$|PS>)\s+/, "");
+      let from = 0, end = text.length, continued = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i], next = text[i + 1];
+        if (c === "\\" && quote !== "'" && !powershell) {
+          if (!next) {
+            end = i;
+            continued = true;
+          }
+          i++;
+          continue;
+        }
+        if (quote) {
+          if (c === quote) quote = "";
+          else if (quote === '"' && (c === "`" || (c === "$" && next === "("))) opaque = true;
+          continue;
+        }
+        if (c === "'" || c === '"' || c === "`") {
+          quote = c;
+          if (c === "`") opaque = true;
+        } else if (c === "#" && (i === from || /\s/.test(text[i - 1]))) {
+          end = i;
+          break;
+        } else if (c === "<" && next === "<") {
+          // A here-document can contain arbitrary lines that look like commands.
+          return result;
+        } else if (c === "(" || c === "{") {
+          depth++;
+          opaque = true;
+        } else if (c === ")" || c === "}") {
+          depth = Math.max(0, depth - 1);
+          opaque = true;
+        } else if (!opaque && c === "&" && next === "&") {
+          append(text.slice(from, i), line);
+          finish();
+          from = i + 2;
+          i++;
+        } else if (c === ";" || c === "|" || c === "&") {
+          opaque = true;
+        }
+      }
+      append(text.slice(from, end), line);
+      if (continued) continue;
+      if (quote || depth) append("\n", line);
+      else finish();
+    }
+    return result;
+  }
+
   let fence;
-  const lines = markdown.split(/\r?\n/);
-  for (const [index, raw] of lines.entries()) {
+  for (const [index, raw] of markdown.split(/\r?\n/).entries()) {
     const line = raw.trim();
     if (!fence) {
       const open = line.match(/^(```+|~~~+)\s*([^\s`~]*)/);
-      if (!open) continue;
-      fence = { marker: open[1], active: shell.has(open[2].toLowerCase()), commands: [] };
+      if (open) fence = { marker: open[1], lang: open[2].toLowerCase(), lines: [] };
     } else if (line.startsWith(fence.marker) && /^(`+|~+)$/.test(line)) {
-      if (fence.active) yield fence.commands;
-      fence = null;
-    } else if (fence.active && line && !line.startsWith("#")) {
-      const command = line.replace(/^(?:\$|PS>)\s+/, "");
-      // Only split a simple cd prefix. Quotes and complex shell expressions
-      // in other commands must not create new commands.
-      const prefix = command.match(/^(cd\s+(?:"[^"]+"|'[^']+'|[^\s&|;]+))\s*&&\s*(.+)$/);
-      for (const part of prefix ? [prefix[1], prefix[2]] : [command]) {
-        fence.commands.push({ command: part, line: index + 1 });
+      if (shell.has(fence.lang)) {
+        yield commands(fence.lines, fence.lang === "powershell" || fence.lang === "pwsh");
       }
+      fence = null;
+    } else if (shell.has(fence.lang)) {
+      fence.lines.push({ raw, line: index + 1 });
     }
   }
 }

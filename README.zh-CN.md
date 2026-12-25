@@ -11,7 +11,7 @@
 
 ## 本地演示
 
-在[浏览器演示页](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh)试试第 6 行的修复建议，也可以打开自己的 Markdown 和最多两份包配置。页面只检查包脚本，文件内容留在浏览器里。
+在[浏览器检查器](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh)试试第 6 行的修改建议，可以撤销，也可以复制修正后的 README。输入公开 GitHub 仓库地址可读取 README.md 和最多两份 package.json。打开本地文件时，文件内容不会上传。
 
 [![浏览器发现 web 包缺少 build 脚本，并给出修改建议](https://zuythu3-sudo.github.io/codex-oss-kit/preview.png)](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh)
 
@@ -35,14 +35,15 @@ npm run demo
 在工具包根目录运行以下命令。把 `.` 换成你拥有或有权维护的仓库路径。
 
 ```sh
-node .agents/skills/docs-drift/scripts/docs-drift.mjs . --lang zh
+node .agents/skills/docs-drift/scripts/docs-drift.mjs . --require-checks --lang zh
 node .agents/skills/docs-drift/scripts/docs-drift.mjs . --file README.zh-CN.md --json
 ```
 
 - 默认检查根目录的 README。用 `--file` 指定一份 Markdown 文档，路径相对于仓库根目录。
-- 每个代码块从根目录开始。遇到 `cd web` 或 `cd web && npm test` 时，检查器会在该代码块内切换目录。报告给出行号和工作目录。
+- 如果文档写了 `npm ci && cd web && npm run build`，检查器会查找 `web/package.json` 中的 `build`。支持简单的 `&&` 命令链和反斜杠续行，保留原始行号。每个代码块从仓库根目录开始。
+- 在 CI 中使用 `--require-checks`，文档中没有可检查的项目命令时会返回失败。仅安装依赖或成功切换目录不算。省略该参数时，空检查会提示并返回成功。JSON 中可查看 `summary.projectCommands` 和 `summary.ignored`。
 - 目录不存在时只报告一次错误。动态路径、仓库外路径或新克隆的项目会让检查器跳过当前块的后续命令。请查看忽略数量，尤其要留意检查数为零的结果。
-- 静态检查只核对脚本名称和路径，无法判断命令运行结果，也不能解释任意 Shell 程序。
+- 遇到 `--workspace` 和 `--prefix` 等包选择参数时会跳过检查。可以用明确的 `cd` 指定目录。静态检查无法判断命令运行结果，也不能解释任意 Shell 程序。
 
 在一次[数据库指南修复复测](examples/reports/docs-drift.md)中，检查器找到了第 260 行引用的缺失脚本。更正包配置后，同样的 8 项检查全部通过。
 
@@ -108,6 +109,8 @@ npx --yes github:zuythu3-sudo/codex-oss-kit#v0.5.0 /path/to/your/repo --lang zh
 ```
 
 默认检查 README。要改查另一份指南，可在 `with` 中添加 `docs-file: docs/guide.md`。直接复制[完整工作流](examples/maintainer-check.yml)即可启用。
+
+当前 main 分支还支持在 `with` 中设置 `require-checks: 'true'`。使用时请将 Action 固定到包含该参数的提交。上例中的 v0.5.0 尚未包含此功能。
 
 不调用模型 API。报告出现在 Actions 摘要里。
 

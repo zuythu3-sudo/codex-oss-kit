@@ -60,4 +60,5 @@ jobs:
           checks: docs-drift
           path: examples/docs-drift
           docs-file: fixed.md
+          require-checks: 'true'
           lang: zh

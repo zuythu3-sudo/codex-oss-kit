@@ -22,6 +22,10 @@ inputs:
     description: Markdown file relative to the repository root. Defaults to the README.
     required: false
     default: ""
+  require-checks:
+    description: "Fail docs-drift when it checks no project commands beyond directory changes"
+    required: false
+    default: "false"
   min-score:
     description: "Fail oss-ready when the readiness score (0-100) is below this"
     required: false
@@ -37,6 +41,7 @@ runs:
         CHECKS: ${{ inputs.checks }}
         CHECK_LANG: ${{ inputs.lang }}
         DOCS_FILE: ${{ inputs.docs-file }}
+        REQUIRE_CHECKS: ${{ inputs.require-checks }}
         MIN_SCORE: ${{ inputs.min-score }}
         ACTION_ROOT: ${{ github.action_path }}
       run: |
@@ -91,8 +96,13 @@ runs:
         fi
         if [ "${CHECKS}" = "all" ] || [ "${CHECKS}" = "docs-drift" ]; then
           docs_args=()
+          case "$REQUIRE_CHECKS" in
+            true) docs_args+=(--require-checks) ;;
+            false) ;;
+            *) echo 'require-checks must be true or false' >&2; exit 1 ;;
+          esac
           if [ -n "${DOCS_FILE}" ]; then
-            docs_args=("--file=${DOCS_FILE}")
+            docs_args+=("--file=${DOCS_FILE}")
           fi
           run_check "docs-drift" "${ACTION_ROOT}/.agents/skills/docs-drift/scripts/docs-drift.mjs" "${docs_args[@]}"
         fi

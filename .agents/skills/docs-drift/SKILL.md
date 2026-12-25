@@ -29,7 +29,7 @@ node .agents/skills/docs-drift/scripts/docs-drift.mjs . --json
 ```
 
 2. For another guide, pass `--file docs/guide.md` relative to the repository root. Each fenced example starts at the root. A literal `cd` changes the directory for that example only.
-3. List the file, line, working directory and expected script or file for each failure. Check how many commands were ignored. A zero exit code with zero checks is inconclusive.
+3. List the file, line, working directory and expected script or file for each failure. Check `summary.ignored`. If `summary.projectCommands` is zero and nothing failed, report an inconclusive result. Use `--require-checks` to fail CI in this case.
 4. Either fix the documentation or restore the missing script/file.
 5. Re-run the checker on the same file. Do not run commands copied from the document.
 
@@ -42,14 +42,14 @@ The script validates fenced commands that look like local project work:
 - `go test|build` when `go.mod` should exist
 - `./script` and `bash script.sh`
 
-Clone, copy, and generic third-party install commands are ignored on purpose.
+Simple `&&` chains and backslash continuations are supported. Check `npm ci && cd web && npm test` against the web package. Installs, commands in a new clone and workspace selectors are skipped. A successful directory change alone does not satisfy `--require-checks`.
 
 ## Output format
 
 ```markdown
 # Docs drift
 
-- Verdict: in sync | drifted
+- Verdict: in sync | drifted | inconclusive
 - Broken commands: ...
 - Fixes: ...
 ```

@@ -11,7 +11,7 @@ Check the commands in a contributor guide before someone copies a broken example
 
 ## Try it
 
-The [browser demo](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en) checks package scripts in pasted Markdown. Try the suggested fix on line 6, or open a README and up to two package manifests. Files stay in the browser.
+On the [browser checker](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en), try the suggested edit on line 6, then undo it or copy the corrected README. Enter a public GitHub repository to fetch its README.md and up to two package.json files, or open local files without uploading them.
 
 [![The browser checker flags a build script missing from the web package and offers a correction](https://zuythu3-sudo.github.io/codex-oss-kit/preview.png)](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en)
 
@@ -35,14 +35,15 @@ The first failure is intentional. The demo exits successfully when both outcomes
 Run these from the kit checkout. Replace `.` with the path to a repository you own or are authorized to maintain.
 
 ```sh
-node .agents/skills/docs-drift/scripts/docs-drift.mjs .
+node .agents/skills/docs-drift/scripts/docs-drift.mjs . --require-checks
 node .agents/skills/docs-drift/scripts/docs-drift.mjs . --file README.zh-CN.md --json
 ```
 
 - The default input is the root README. `--file` selects one Markdown guide relative to the repository root.
-- Each shell example starts at the root. A literal `cd web` or `cd web && npm test` changes the directory for that example. The report includes the source line and working directory.
+- A missing `build` in `npm ci && cd web && npm run build` is reported against `web/package.json`. Simple `&&` chains and backslash continuations retain source line numbers. Each fenced example starts at the root.
+- Use `--require-checks` in CI to fail if the guide has no checkable project command. An install or a successful `cd` alone is insufficient. Without the flag an empty check prints a notice and exits successfully. JSON includes `summary.projectCommands` and `summary.ignored`.
 - A missing directory produces one failure. A dynamic path, a path outside the checkout or a new clone leaves the remaining commands in that block unchecked. Look at the ignored count, especially if the report shows zero checks.
-- This is a static check. It checks script names and paths. It cannot confirm runtime behavior or interpret arbitrary shell programs.
+- Package selectors such as `--workspace` and `--prefix` are skipped. Use a literal `cd` to make the directory explicit. Static checks cannot confirm runtime behavior or interpret arbitrary shell programs.
 
 In a [replay of a database guide fix](examples/reports/docs-drift.md), the checker found the missing npm script on line 260. The same eight checks passed after the manifest was corrected.
 
@@ -112,6 +113,8 @@ Existing `AGENTS.md` and skill folders are left alone unless you pass `--force`.
 ```
 
 Set `docs-file: docs/guide.md` under `with` to check a specific guide instead of the README.
+
+The current main branch also supports `require-checks: 'true'` under `with`. To use it, pin the Action to a commit containing that input. The v0.5.0 example above predates it.
 
 `checks` is `all`, `oss-ready`, or `docs-drift`. `lang` is `auto`, `en`, or `zh`. `min-score` (default `0`) fails the job when the oss-ready score drops below it. Reports appear in the job summary. The Action does not call a model API.
 
