@@ -12,13 +12,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: zuythu3-sudo/codex-oss-kit@v0.5.0
+      - uses: zuythu3-sudo/codex-oss-kit@02214e88495847895a4154ea7ebc146f5beb6f68
         with:
           checks: all
           lang: auto
+          # Omit this input if the guide intentionally has no local commands.
+          require-checks: 'true'
           # To check one guide instead of README.md, set the path below.
           # docs-file: docs/guide.md

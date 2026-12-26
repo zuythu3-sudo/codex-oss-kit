@@ -9,7 +9,17 @@
 
 **[在线试用](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh) · [真实案例](examples/reports/docs-drift.md) · [在 GitHub Actions 中使用](#github-action)**
 
-## 本地演示
+## 直接检查你的仓库
+
+在你维护的仓库根目录运行下面这条命令。需要 Node.js 18+ 和 npm。检查器会下载到 npm 缓存，读取 README，不会修改项目文件。无需 Codex 账号或 API 密钥。
+
+```sh
+npx --yes --package=github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68 docs-drift . --require-checks --lang zh
+```
+
+如果 README 只有面向最终用户的用法，可以在命令末尾加上 `--file AGENTS.md`，或指定含本地构建步骤的贡献指南。此模式下，脚本缺失或没有可检查的项目命令都会返回退出码 1，报告会说明具体原因。
+
+## 试用示例
 
 在[浏览器检查器](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh)试试第 6 行的修改建议，可以撤销，也可以复制修正后的 README。输入公开 GitHub 仓库地址可读取 README.md 和最多两份 package.json。打开本地文件时，文件内容不会上传。
 
@@ -30,7 +40,7 @@ npm run demo
 
 第一条失败符合预期。两次结果都符合预期时，演示返回成功。示例只包含检查所需的包配置，省略了网页应用和打包工具。
 
-## 检查自己的文档
+## 从工具包目录检查指定文档
 
 在工具包根目录运行以下命令。把 `.` 换成你拥有或有权维护的仓库路径。
 
@@ -39,7 +49,7 @@ node .agents/skills/docs-drift/scripts/docs-drift.mjs . --require-checks --lang 
 node .agents/skills/docs-drift/scripts/docs-drift.mjs . --file README.zh-CN.md --json
 ```
 
-- 默认检查根目录的 README。用 `--file` 指定一份 Markdown 文档，路径相对于仓库根目录。
+- 默认检查根目录的 README。用 `--file` 指定一份 Markdown 文档，路径相对于仓库根目录。查看 `--json` 输出的 `findings` 数组，标为 `kind: "ignored"` 的项包含行号、工作目录和跳过原因 `detail`。
 - 如果文档写了 `npm ci && cd web && npm run build`，检查器会查找 `web/package.json` 中的 `build`。支持简单的 `&&` 命令链和反斜杠续行，保留原始行号。每个代码块从仓库根目录开始。
 - 在 CI 中使用 `--require-checks`，文档中没有可检查的项目命令时会返回失败。仅安装依赖或成功切换目录不算。省略该参数时，空检查会提示并返回成功。JSON 中可查看 `summary.projectCommands` 和 `summary.ignored`。
 - 目录不存在时只报告一次错误。动态路径、仓库外路径或新克隆的项目会让检查器跳过当前块的后续命令。请查看忽略数量，尤其要留意检查数为零的结果。
@@ -84,13 +94,13 @@ oss-ready 每项检查都有权重（合计 100）。报告末尾给出得分和
 
 ## 装进另一个仓库
 
-只需要一个检查器时，可从当前 main 分支把 [docs-drift](.agents/skills/docs-drift) 或 [oss-ready](.agents/skills/oss-ready) 整个文件夹复制到项目的 `.agents/skills/` 下。两者均可用 Node.js 18+ 离线运行。v0.5.0 标签仍依赖共享文件，使用该版本请按下方命令完整安装。
+只需要一个检查器时，可从当前 main 分支把 [docs-drift](.agents/skills/docs-drift) 或 [oss-ready](.agents/skills/oss-ready) 整个文件夹复制到项目的 `.agents/skills/` 下。两者均可用 Node.js 18+ 离线运行。
 
-只用于你拥有或有权维护的仓库。
+安装全部五个维护技能时，请在你拥有或有权维护的目标仓库根目录中运行。第一条命令预览变更，第二条写入文件。
 
 ```bash
-npx --yes github:zuythu3-sudo/codex-oss-kit#v0.5.0 /path/to/your/repo --dry-run --lang zh
-npx --yes github:zuythu3-sudo/codex-oss-kit#v0.5.0 /path/to/your/repo --lang zh
+npx --yes github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68 . --dry-run --lang zh
+npx --yes github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68 . --lang zh
 ```
 
 已有 `AGENTS.md` 和 skill 目录默认不动。安装器拒绝把工具包装进它自己。
@@ -98,19 +108,20 @@ npx --yes github:zuythu3-sudo/codex-oss-kit#v0.5.0 /path/to/your/repo --lang zh
 ## GitHub Action
 
 ```yaml
-- uses: actions/checkout@v7
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
   with:
     fetch-depth: 0
     persist-credentials: false
-- uses: zuythu3-sudo/codex-oss-kit@v0.5.0
+- uses: zuythu3-sudo/codex-oss-kit@02214e88495847895a4154ea7ebc146f5beb6f68
   with:
     checks: all
     lang: zh
+    require-checks: 'true'
 ```
 
 默认检查 README。要改查另一份指南，可在 `with` 中添加 `docs-file: docs/guide.md`。直接复制[完整工作流](examples/maintainer-check.yml)即可启用。
 
-当前 main 分支还支持在 `with` 中设置 `require-checks: 'true'`。使用时请将 Action 固定到包含该参数的提交。上例中的 v0.5.0 尚未包含此功能。
+示例要求至少检查一条项目命令。如果文档没有本地命令，可删除 `require-checks`。旧版 v0.5.0 不支持此参数，也会漏掉安装命令之后用 `&&` 连接的脚本。
 
 不调用模型 API。报告出现在 Actions 摘要里。
 
