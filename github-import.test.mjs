@@ -41,6 +41,39 @@ test("only request fixed public files with no credentials or referrer", async ()
   }
 });
 
+test("import only the selected guide and infer its first script directory", async () => {
+  for (const guide of ["README.md", "AGENTS.md", "CONTRIBUTING.md"]) {
+    const readme = fence("npm ci && cd packages/web && npm run build");
+    const transport = fixture(readme, manifest, manifest);
+    const project = await importProject("demo-owner/my.lib", { ...transport, guide });
+    assert.deepEqual(project, {
+      repo: "demo-owner/my.lib", readme, root: manifest, child: manifest, path: "packages/web",
+    });
+    assert.deepEqual(transport.calls.map(c => c.url), [
+      base + guide, base + "package.json", base + "packages/web/package.json",
+    ]);
+  }
+});
+
+test("missing selected guide never triggers fallback or package requests", async () => {
+  for (const guide of ["AGENTS.md", "CONTRIBUTING.md"]) {
+    const transport = fixture(missing());
+    await assert.rejects(importProject("demo-owner/my.lib", { ...transport, guide }), { message: "readme" });
+    assert.deepEqual(transport.calls.map(c => c.url), [base + guide]);
+  }
+});
+
+test("reject unsupported guide names before any request", async () => {
+  const transport = fixture();
+  for (const guide of [
+    null, 42, ["README.md"], {}, "", "readme.md", "AGENTS.md ", "docs/README.md",
+    "../AGENTS.md", "CONTRIBUTING.md?token=x", "README.md#intro", "https://example.org/a",
+  ]) {
+    await assert.rejects(importProject("demo-owner/my.lib", { ...transport, guide }), { message: "input" });
+  }
+  assert.equal(transport.calls.length, 0);
+});
+
 test("reject malformed or sensitive input before any request", async () => {
   const transport = fixture();
   for (const input of [

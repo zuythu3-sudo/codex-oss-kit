@@ -2,6 +2,7 @@ import { check } from "./engine.mjs?v=2";
 
 const MAX_BYTES = 200_000;
 const RAW = "https://raw.githubusercontent.com";
+const guides = new Set(["README.md", "AGENTS.md", "CONTRIBUTING.md"]);
 const token = /(?:github_pat_|gh[oprsu]_|sk-(?:proj-|svcacct-)?[a-z0-9_-]{20,})/i;
 
 // Validate the literal input before constructing a URL. URL parsers can silently
@@ -81,10 +82,11 @@ async function readFile(url, fetchImpl, signal) {
 }
 
 /** Load a public repository on demand. Manifest parsing belongs to the editor. */
-export async function importProject(input, { signal, fetchImpl = globalThis.fetch } = {}) {
+export async function importProject(input, { guide = "README.md", signal, fetchImpl = globalThis.fetch } = {}) {
+  if (!guides.has(guide)) throw new Error("input");
   const repo = projectName(input);
   const load = file => readFile(RAW + "/" + repo + "/HEAD/" + file, fetchImpl, signal);
-  const readme = (await load("README.md")).replace(/\r\n?/g, "\n");
+  const readme = (await load(guide)).replace(/\r\n?/g, "\n");
   if (!readme.trim()) throw new Error("readme");
 
   const root = await load("package.json");

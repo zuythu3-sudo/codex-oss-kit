@@ -13,7 +13,7 @@
 <meta property="og:image" content="https://zuythu3-sudo.github.io/codex-oss-kit/preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://zuythu3-sudo.github.io/codex-oss-kit/">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <link rel="icon" href="icon.svg">
 <title>README script checker · codex-oss-kit</title>
 </head>
@@ -32,9 +32,12 @@
 <p data-t="intro">Check script names against the right package.json, even after <code>cd</code> or <code>&amp;&amp;</code>.</p>
 <form id="importForm" autocomplete="off">
 <div class="importLine"><input id="repo" type="text" autocapitalize="none" spellcheck="false" maxlength="180" aria-describedby="privacy" required placeholder="Public GitHub URL or owner/repo">
+<select id="guide" aria-label="Guide to import">
+<option>README.md</option><option>AGENTS.md</option><option>CONTRIBUTING.md</option>
+</select>
 <button id="checkRepo" class="main" type="submit" data-t="run">Check repo</button>
 <button id="cancel" type="button" data-t="cancel" hidden>Cancel</button></div>
-<p id="privacy" data-t="privacy">Import reads README.md and up to two package.json files from GitHub. Local edits stay in this tab.</p>
+<p id="privacy" data-t="privacy">Import reads the selected guide and up to two package.json files from GitHub. Local edits stay in this tab.</p>
 <p id="notice" role="status"></p>
 </form></div>
 <svg class="diagram" aria-hidden="true" viewBox="0 0 342 180" fill="none">
@@ -58,7 +61,7 @@
 <section class="work">
 <div class="edit">
 <div class="bar"><div id="tabs" role="group" aria-label="Files">
-<button data-key="readme" aria-pressed="true">README.md</button>
+<button id="guideTab" data-key="readme" aria-pressed="true">README.md</button>
 <button data-key="root" aria-pressed="false">package.json</button>
 <button data-key="child" aria-pressed="false" id="childTab">web/package.json</button>
 </div></div>
@@ -68,7 +71,7 @@
 <textarea id="editor" spellcheck="false" aria-label="README.md" autocapitalize="off" autocomplete="off" wrap="off" maxlength="200000"></textarea></div>
 <div class="tools"><button id="load" data-t="load">Open local file</button><input id="file" type="file" hidden>
 <div class="spacer"></div><button id="undo" data-t="undo" hidden>Undo fix</button>
-<button id="copyReadme" data-t="copyReadme">Copy README</button></div>
+<button id="copyReadme" data-t="copyReadme">Copy Markdown</button></div>
 </div>
 <div class="results">
 <div class="bar"><strong data-t="report">Results</strong><span class="spacer"></span><span class="live"><i></i><span data-t="live">Live</span></span></div>
@@ -93,6 +96,6 @@
 <a href="https://github.com/zuythu3-sudo/codex-oss-kit/issues/new?template=bug.yml" data-t="feedback">Report a mismatch ↗</a>
 <a href="https://toolindex.org/" rel="nofollow"><span data-t="tools">More tools</span> · ToolIndex ↗</a>
 <div class="spacer"></div><button class="link" id="share" data-t="share">Copy demo link</button></footer>
-<script type="module" src="app.mjs?v=2"></script>
+<script type="module" src="app.mjs?v=3"></script>
 </body>
 </html>
