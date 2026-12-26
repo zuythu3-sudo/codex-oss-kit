@@ -53,6 +53,8 @@ jobs:
       - uses: ./
         with:
           checks: all
+          docs-guides: 'true'
+          require-checks: 'true'
           lang: zh
       - name: Check a specific Markdown file
         uses: ./

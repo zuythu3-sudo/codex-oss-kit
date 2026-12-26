@@ -407,6 +407,58 @@ test("lifecycle commands require nonblank string scripts, including the restart 
   assert.equal(run(dir, ["--require-checks"]).status, 0);
 });
 
+test("--guides checks contributors' instructions even when the README has only installs", (t) => {
+  const dir = tempRepo(t);
+  writeScripts(dir, { test: "unused" });
+  writeReadme(dir, ["npm ci"]);
+  const write = (name, command) => fs.writeFileSync(path.join(dir, name), "~~~sh\n" + command + "\n~~~");
+  write("AGENTS.md", "npm test");
+  write("README.zh-CN.md", "npm run stale");
+  write("CONTRIBUTING.md", "npm test");
+  write("CONTRIBUTING.fr.md", "npm test");
+  write("CHANGELOG.md", "npm run unrelated");
+  write("README.old.md", "npm run obsolete");
+  writeReadme(path.join(dir, "fixtures"), ["npm run broken"]);
+  const args = ["--guides", "--require-checks"];
+  const stale = run(dir, args);
+  assert.equal(stale.status, 1);
+  const report = JSON.parse(stale.stdout);
+  assert.deepEqual(report.guides.map(g => [g.file, g.summary.projectCommands]), [
+    ["AGENTS.md", 1], ["CONTRIBUTING.fr.md", 1], ["CONTRIBUTING.md", 1],
+    ["README.md", 0], ["README.zh-CN.md", 1],
+  ]);
+  assert.equal(report.summary.projectCommands, 4);
+  assert.deepEqual(report.findings.filter(f => !f.ok).map(f => [f.file, f.line]), [["README.zh-CN.md", 2]]);
+  const text = spawnSync(process.execPath, [checker, dir, ...args, "--lang", "zh"], { encoding: "utf8" });
+  assert.match(text.stdout, /README\.md — 0 条项目命令/);
+  assert.match(text.stdout, /失败\] README\.zh-CN\.md:2 npm run stale/);
+  write("README.zh-CN.md", "npm test");
+  assert.equal(run(dir, args).status, 0);
+  const single = JSON.parse(run(dir).stdout);
+  assert.equal(single.readme, "README.md");
+  assert.equal(single.summary.projectCommands, 0);
+  assert.equal(single.guides, undefined);
+  assert.equal(single.findings[0].file, undefined);
+});
+
+test("--guides requires readable documents, respects strict mode and starts each guide at root", (t) => {
+  const dir = tempRepo(t);
+  const args = ["--guides", "--require-checks"];
+  assert.equal(run(dir, ["--guides"]).status, 1);
+  fs.writeFileSync(path.join(dir, "AGENTS.md"), "~~~sh\ncd sub\n~~~");
+  writeScripts(path.join(dir, "sub"), {});
+  writeScripts(dir, { test: "unused" });
+  assert.equal(run(dir, ["--guides"]).status, 0);
+  assert.equal(run(dir, args).status, 1);
+  fs.writeFileSync(path.join(dir, "CONTRIBUTING.md"), "~~~sh\nnpm test\n~~~");
+  assert.equal(run(dir, args).status, 0);
+  for (const params of [["--guides", "--file", "AGENTS.md"], ["--file=AGENTS.md", "--guides"]]) {
+    const invalid = run(dir, params);
+    assert.equal(invalid.status, 1);
+    assert.match(JSON.parse(invalid.stdout).error, /--guides/);
+  }
+});
+
 test("invalid arguments cannot silently select the default README", (t) => {
   const dir = tempRepo(t);
   writeReadme(dir, []);
@@ -414,5 +466,71 @@ test("invalid arguments cannot silently select the default README", (t) => {
     const result = run(dir, args);
     assert.equal(result.status, 1, args.join(" "));
     assert.ok(JSON.parse(result.stdout).error);
+  }
+});
+
+test("npx checks the current package's local bin as a file without running it", (t) => {
+  const dir = tempRepo(t);
+  const entry = path.join(dir, "cli.mjs");
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "tool", bin: "./cli.mjs" }));
+  writeReadme(dir, ["npx tool --help"]);
+  const broken = run(dir);
+  assert.equal(broken.status, 1, broken.stdout);
+  const [finding] = JSON.parse(broken.stdout).findings;
+  assert.equal(finding.kind, "pkg-bin");
+  assert.match(finding.detail, /local bin file.*cli\.mjs/);
+  fs.writeFileSync(entry, "throw Error('must never run')");
+  const fixed = run(dir, ["--require-checks"]);
+  assert.equal(fixed.status, 0, fixed.stdout);
+  assert.equal(JSON.parse(fixed.stdout).summary.projectCommands, 1);
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "tool", bin: { tool: "." } }));
+  assert.equal(run(dir).status, 1);
+});
+
+test("npx resolves scoped names, single targets and aliases after cd", (t) => {
+  const dir = tempRepo(t);
+  writeReadme(dir, ["cd cli && npx -y @org/tool", "npx --yes @org/tool --json"]);
+  const cli = path.join(dir, "cli");
+  fs.mkdirSync(cli);
+  fs.writeFileSync(path.join(cli, "main.js"), "");
+  for (const bin of [
+    { alias: "main.js" }, { alias: "main.js", other: "main.js" },
+    { other: "missing.js", tool: "main.js" },
+  ]) {
+    fs.writeFileSync(path.join(cli, "package.json"), JSON.stringify({ name: "@org/tool", bin }));
+    const result = run(dir, ["--require-checks"]);
+    assert.equal(result.status, 0, result.stdout);
+    const entries = JSON.parse(result.stdout).findings.filter(f => f.kind === "pkg-bin");
+    assert.deepEqual(entries.map(f => f.cwd), ["cli", "cli"]);
+  }
+});
+
+test("unrelated npx commands and arguments to other tools are not local checks", (t) => {
+  const dir = tempRepo(t);
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "tool", bin: "absent.js" }));
+  writeReadme(dir, [
+    "npx other", "npx tool@latest", "npx tool@1.0.0", "npx @org/tool", "npx ./tool",
+    "npx --package=other tool", "npx --yes github:org/tool", "npx $NAME",
+    "npm install --global tool", "capture -- npm run missing",
+  ]);
+  const report = JSON.parse(run(dir).stdout);
+  assert.equal(report.summary.checked, 0);
+  assert.equal(report.summary.ignored, 10);
+});
+
+test("unresolved, linked and unbuilt package bins cannot satisfy --require-checks", (t) => {
+  const dir = tempRepo(t);
+  const outside = tempRepo(t);
+  fs.writeFileSync(path.join(outside, "cli.js"), "");
+  fs.symlinkSync(outside, path.join(dir, "link"), "junction");
+  writeReadme(dir, ["npx tool"]);
+  for (const config of [
+    {}, { bin: { a: "a.js", b: "b.js" } }, { bin: "../cli.js" }, { bin: "link/cli.js" },
+    { bin: "dist/cli.js" }, { bin: "cli.js", scripts: { prepack: "npm run build" } },
+  ]) {
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "tool", ...config }));
+    const result = run(dir, ["--require-checks"]);
+    assert.equal(result.status, 1, result.stdout);
+    assert.equal(JSON.parse(result.stdout).findings[0].kind, "ignored");
   }
 });

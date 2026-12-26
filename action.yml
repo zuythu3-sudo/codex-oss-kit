@@ -22,6 +22,10 @@ inputs:
     description: Markdown file relative to the repository root. Defaults to the README.
     required: false
     default: ""
+  docs-guides:
+    description: "Check root README, AGENTS and CONTRIBUTING guides including translations. Mutually exclusive with docs-file."
+    required: false
+    default: "false"
   require-checks:
     description: "Fail docs-drift when it checks no project commands beyond directory changes"
     required: false
@@ -41,6 +45,7 @@ runs:
         CHECKS: ${{ inputs.checks }}
         CHECK_LANG: ${{ inputs.lang }}
         DOCS_FILE: ${{ inputs.docs-file }}
+        DOCS_GUIDES: ${{ inputs.docs-guides }}
         REQUIRE_CHECKS: ${{ inputs.require-checks }}
         MIN_SCORE: ${{ inputs.min-score }}
         ACTION_ROOT: ${{ github.action_path }}
@@ -96,6 +101,11 @@ runs:
         fi
         if [ "${CHECKS}" = "all" ] || [ "${CHECKS}" = "docs-drift" ]; then
           docs_args=()
+          case "$DOCS_GUIDES" in
+            true) docs_args+=(--guides) ;;
+            false) ;;
+            *) echo 'docs-guides must be true or false' >&2; exit 1 ;;
+          esac
           case "$REQUIRE_CHECKS" in
             true) docs_args+=(--require-checks) ;;
             false) ;;

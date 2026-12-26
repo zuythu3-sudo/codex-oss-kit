@@ -28,7 +28,7 @@ JSON output:
 node .agents/skills/docs-drift/scripts/docs-drift.mjs . --json
 ```
 
-2. For another guide, pass `--file docs/guide.md` relative to the repository root. Each fenced example starts at the root. A literal `cd` changes the directory for that example only.
+2. Pass `--guides` to check root README, CONTRIBUTING and AGENTS Markdown files and their translations. For a single guide, use `--file docs/guide.md` relative to the repository root. Each fenced example starts at the root. A literal `cd` changes the directory for that example only.
 3. List the file, line, working directory and expected script or file for each failure. Check `summary.ignored`. If `summary.projectCommands` is zero and nothing failed, report an inconclusive result. Use `--require-checks` to fail CI in this case.
 4. Either fix the documentation or restore the missing script/file.
 5. Re-run the checker on the same file. Do not run commands copied from the document.
@@ -36,6 +36,7 @@ node .agents/skills/docs-drift/scripts/docs-drift.mjs . --json
 The script validates fenced commands that look like local project work:
 
 - `npm` / `yarn` / `pnpm` / `bun` scripts
+- A plain `npx` call matching the local package name when a unique bin file can be resolved. This checks the local entry point only. Publication and runtime behavior remain unverified.
 - `node` and `python` files
 - `make` targets
 - `cargo test|build|run` when `Cargo.toml` should exist
@@ -43,6 +44,8 @@ The script validates fenced commands that look like local project work:
 - `./script` and `bash script.sh`
 
 Simple `&&` chains and backslash continuations are supported. Check `npm ci && cd web && npm test` against the web package. Installs, commands in a new clone and workspace selectors are skipped. A successful directory change alone does not satisfy `--require-checks`.
+
+With `--guides`, `--require-checks` applies to the entire selection. Inspect `guides[].summary` and name each guide with zero project commands separately. Use `findings[].file` and `line` for locations.
 
 ## Output format
 
