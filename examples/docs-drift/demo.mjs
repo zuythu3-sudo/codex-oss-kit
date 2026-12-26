@@ -6,7 +6,7 @@ const fixture = fileURLToPath(new URL("./", import.meta.url));
 
 // Run the checker on both documents. Neither package's scripts are invoked.
 for (const [file, expected] of [["README.md", 1], ["fixed.md", 0]]) {
-  const result = spawnSync(process.execPath, [checker, fixture, "--file", file], {
+  const result = spawnSync(process.execPath, [checker, fixture, "--file", file, "--require-checks"], {
     stdio: "inherit",
   });
   if (result.error) throw result.error;

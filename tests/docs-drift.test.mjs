@@ -307,5 +307,112 @@ test("script names end at shell operators and retain test prefixes", (t) => {
   writeScripts(dir, { "test:watch": "node --test --watch" });
   const report = JSON.parse(run(dir).stdout);
   assert.equal(report.summary.checked, 4);
-  assert.deepEqual(report.findings.map((f) => f.ok), [true, true, false, false]);
+  assert.deepEqual(report.findings.filter(f => f.kind !== "ignored").map(f => f.ok), [true, true, false, false]);
+});
+
+test("npm ci does not hide a missing build script on the same line", (t) => {
+  const dir = tempRepo(t);
+  writeReadme(dir, ["npm ci && npm run build"]);
+  writeScripts(dir, {});
+  const broken = run(dir);
+  assert.equal(broken.status, 1, broken.stdout);
+  const failures = JSON.parse(broken.stdout).findings.filter((f) => !f.ok);
+  assert.deepEqual(failures.map((f) => [f.command, f.line, f.cwd]), [["npm run build", 4, "."]]);
+
+  writeScripts(dir, { build: "node build.js" });
+  const fixed = run(dir, ["--require-checks"]);
+  assert.equal(fixed.status, 0, fixed.stdout);
+  const { summary } = JSON.parse(fixed.stdout);
+  assert.equal(summary.projectCommands, 1);
+  assert.equal(summary.ignored, 1);
+});
+
+test("--require-checks excludes installs, external paths and directory changes", (t) => {
+  const dir = tempRepo(t);
+  fs.mkdirSync(path.join(dir, "web"));
+  writeReadme(dir, ["npm install", "pip install pytest", "node ../app.js", "python ../app.py", "cd web"]);
+  const normal = run(dir);
+  assert.equal(normal.status, 0, normal.stdout);
+  const { summary } = JSON.parse(normal.stdout);
+  assert.equal(summary.ignored, 4);
+  assert.equal(summary.checked, 1);
+  assert.equal(summary.projectCommands, 0);
+  assert.equal(summary.fail, 0);
+
+  const strict = run(dir, ["--require-checks"]);
+  assert.equal(strict.status, 1, strict.stdout);
+  const report = JSON.parse(strict.stdout);
+  assert.equal(report.ok, false);
+  assert.ok(report.error);
+  assert.deepEqual(report.summary, summary);
+});
+
+test("--require-checks applies to the selected guide even when README has a check", (t) => {
+  const dir = tempRepo(t);
+  writeScripts(dir, { test: "node --test" });
+  writeReadme(dir, ["npm test"]);
+  const guide = path.join(dir, "guide.md");
+  const args = ["--file", "guide.md", "--require-checks"];
+  fs.writeFileSync(guide, "~~~sh\nnpm ci\n~~~\n");
+  const empty = run(dir, args);
+  assert.equal(empty.status, 1, empty.stdout);
+  assert.equal(JSON.parse(empty.stdout).readme, "guide.md");
+  fs.writeFileSync(guide, "~~~sh\nnpm test\n~~~\n");
+  assert.equal(run(dir, args).status, 0);
+});
+
+test("package selectors skip root checks only before the script argument separator", (t) => {
+  const dir = tempRepo(t);
+  writeScripts(dir, { build: "node build.js" });
+  writeReadme(dir, [
+    "npm run build --workspace web", "npm run build --prefix=web", "npm run build -w web",
+    "npm run build -- --workspace web", "npm run missing -- --prefix=web",
+  ]);
+  const { findings } = JSON.parse(run(dir).stdout);
+  assert.deepEqual(findings.map((f) => f.kind), ["ignored", "ignored", "ignored", "pkg-run", "pkg-run"]);
+  assert.deepEqual(findings.slice(-2).map((f) => f.ok), [true, false]);
+});
+
+test("quoted script names and install-like prefixes are matched in full", (t) => {
+  const dir = tempRepo(t);
+  writeScripts(dir, { "build site": "node build.js", "ci:verify": "node --test" });
+  writeReadme(dir, ['npm run "build site"', "npm run 'build docs'", "pnpm ci:verify", "yarn install:prod"]);
+  const { findings } = JSON.parse(run(dir).stdout);
+  assert.ok(findings.every((f) => f.kind === "pkg-run"));
+  assert.deepEqual(findings.map((f) => f.ok), [true, false, true, false]);
+});
+
+test("file checks never truncate a longer suffix and recognize CommonJS entry points", (t) => {
+  const dir = tempRepo(t);
+  for (const file of ["app.js", "app.py", "setup.sh", "cli.cjs"]) {
+    fs.writeFileSync(path.join(dir, file), "");
+  }
+  writeReadme(dir, [
+    "node app.json", "node app.js.old", "python app.pyi", "bash setup.sh.old",
+    "node cli.cjs", "node missing.cjs",
+  ]);
+  const { findings, summary } = JSON.parse(run(dir).stdout);
+  assert.equal(summary.ignored, 4);
+  const checked = findings.filter((f) => f.kind !== "ignored");
+  assert.deepEqual(checked.map((f) => [f.command, f.ok]), [["node cli.cjs", true], ["node missing.cjs", false]]);
+});
+
+test("lifecycle commands require nonblank string scripts, including the restart fallback", (t) => {
+  const dir = tempRepo(t);
+  writeScripts(dir, { test: "  ", start: 42, restart: "", stop: true });
+  writeReadme(dir, ["npm test", "npm run test", "npm start", "npm restart", "npm stop"]);
+  assert.equal(JSON.parse(run(dir).stdout).summary.fail, 5);
+  writeScripts(dir, { start: "node server.js" });
+  writeReadme(dir, ["npm restart"]);
+  assert.equal(run(dir, ["--require-checks"]).status, 0);
+});
+
+test("invalid arguments cannot silently select the default README", (t) => {
+  const dir = tempRepo(t);
+  writeReadme(dir, []);
+  for (const args of [["--require-check"], ["guide.md"], ["--file", "guide.md", "--file=README.md"]]) {
+    const result = run(dir, args);
+    assert.equal(result.status, 1, args.join(" "));
+    assert.ok(JSON.parse(result.stdout).error);
+  }
 });

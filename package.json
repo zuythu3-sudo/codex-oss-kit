@@ -19,7 +19,7 @@
     "oss-ready": "node .agents/skills/oss-ready/scripts/oss-ready.mjs .",
     "docs-drift": "node .agents/skills/docs-drift/scripts/docs-drift.mjs .",
     "bootstrap": "node .agents/skills/bootstrap-kit/scripts/bootstrap-kit.mjs",
-    "test": "node --test tests/bootstrap-kit.test.mjs tests/docs-drift.test.mjs tests/i18n.test.mjs tests/oss-ready.test.mjs",
+    "test": "node --test tests/bootstrap-kit.test.mjs tests/docs-drift.test.mjs tests/markdown.test.mjs tests/i18n.test.mjs tests/oss-ready.test.mjs",
     "check": "npm test && node .agents/skills/oss-ready/scripts/oss-ready.mjs . && node .agents/skills/docs-drift/scripts/docs-drift.mjs ."
   },
   "homepage": "https://github.com/zuythu3-sudo/codex-oss-kit",
