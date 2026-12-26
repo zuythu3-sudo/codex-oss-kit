@@ -75,3 +75,37 @@ test("non-shell blocks, unclosed continuations and quotes never leak to another 
     { line: 12, command: "npm.cmd test" }, { line: 12, command: "yarn dev" },
   ]]);
 });
+
+test("PowerShell backticks escape and continue lines outside single quotes", () => {
+  for (const shell of ["pwsh", "powershell"]) {
+    const doc = [
+      "~~~" + shell, "PS> npm ci `", "  --offline", "npm run missing",
+      "echo '`' && npm test", 'echo "escaped `" && npm run fake" && yarn dev',
+      "npm run bui`", "ld", "~~~",
+    ].join("\r\n");
+    const [rows] = examples(doc);
+    assert.deepEqual(rows.filter(r => /^(npm|yarn)/.test(r.command)), [
+      { line: 2, command: "npm ci   --offline" },
+      { line: 4, command: "npm run missing" },
+      { line: 5, command: "npm test" },
+      { line: 6, command: "yarn dev" },
+      { line: 7, command: "npm run build" },
+    ]);
+  }
+});
+
+test("resume after here-strings and simple here-documents without checking their contents", () => {
+  const rows = read(
+    'cat <<<"hello && npm run fake"', "npm test",
+    "cat <<'END'", "npm run fake", " END", "npm run fake", "END", "npm run build",
+    "cat <<-EOF", "\tnpm run fake", "\tEOF", "npm run missing",
+    'cat << "DOC"', "npm run fake", "DOC", "npm run lint",
+    "cat <<EOF", "npm run fake",
+  );
+  assert.deepEqual(rows.filter(r => r.command.startsWith("npm")), [
+    { line: 3, command: "npm test" }, { line: 9, command: "npm run build" },
+    { line: 13, command: "npm run missing" }, { line: 17, command: "npm run lint" },
+  ]);
+  assert.deepEqual(read("cat <<X <<Y", "npm run fake", "X", "npm run fake", "Y"), []);
+  assert.deepEqual(read("cat <<EOF", "continued\\", "EOF", "npm run fake").filter(r => r.command.startsWith("npm")), []);
+});

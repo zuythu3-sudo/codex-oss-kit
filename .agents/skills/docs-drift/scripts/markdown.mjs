@@ -9,7 +9,8 @@ export function* examples(markdown) {
   function commands(lines, powershell) {
     const result = [];
     const parts = [];
-    let start, quote = "", depth = 0, opaque = false;
+    const escape = powershell ? "`" : "\\";
+    let start, quote = "", depth = 0, opaque = false, heredoc;
     function append(text, line) {
       if (!parts.length && !text.trim()) return;
       if (!parts.length) start = line;
@@ -22,11 +23,17 @@ export function* examples(markdown) {
     }
 
     for (const { raw, line } of lines) {
+      if (heredoc) {
+        const body = heredoc.stripTabs ? raw.replace(/^\t+/, "") : raw;
+        if (body === heredoc.end) heredoc = undefined;
+        else if (!heredoc.quoted && body.endsWith("\\")) return result;
+        continue;
+      }
       const text = parts.length ? raw : raw.trimStart().replace(/^(?:\$|PS>)\s+/, "");
       let from = 0, end = text.length, continued = false;
       for (let i = 0; i < text.length; i++) {
         const c = text[i], next = text[i + 1];
-        if (c === "\\" && quote !== "'" && !powershell) {
+        if (c === escape && quote !== "'") {
           if (!next) {
             end = i;
             continued = true;
@@ -45,9 +52,18 @@ export function* examples(markdown) {
         } else if (c === "#" && (i === from || /\s/.test(text[i - 1]))) {
           end = i;
           break;
-        } else if (c === "<" && next === "<") {
-          // A here-document can contain arbitrary lines that look like commands.
-          return result;
+        } else if (!powershell && c === "<" && next === "<") {
+          if (text[i + 2] === "<") {
+            // A Bash here-string supplies its input on this line.
+            i += 2;
+            continue;
+          }
+          // Resume only after a simple, exact delimiter. For complex forms
+          // stop at this fence rather than reading body text as commands.
+          const marker = text.slice(i).match(/^<<(-?)[ \t]*(["']?)([\w.-]+)\2(?:[ \t]+#.*)?[ \t]*$/);
+          if (!marker || opaque || depth) return result;
+          heredoc = { stripTabs: !!marker[1], quoted: !!marker[2], end: marker[3] };
+          break;
         } else if (c === "(" || c === "{") {
           depth++;
           opaque = true;
