@@ -3,7 +3,7 @@
  * Check README commands against files and package manifests in this repository.
  *
  * Usage:
- *   node docs-drift.mjs [path] [--file docs/guide.md] [--require-checks] [--json] [--lang en|zh]
+ *   node docs-drift.mjs [path] [--guides | --file docs/guide.md] [--require-checks] [--json] [--lang en|zh]
  *
  * Checks local npm/yarn/pnpm/bun scripts, relative interpreter files,
  * Makefile targets, Cargo/Go manifests, and local script paths.
@@ -33,7 +33,8 @@ function parseArgs(args) {
   }
   const parsed = parseCli(rest);
   invalid ||= parsed.positionals.length > 1 || parsed.positionals.some(p => p.startsWith("-")) ||
-    [...parsed.flags].some(name => !["json", "require-checks", "help"].includes(name)) ||
+    [...parsed.flags].some(name => !["json", "require-checks", "guides", "help"].includes(name)) ||
+    (parsed.flags.has("guides") && file !== undefined) ||
     Object.keys(parsed.opts).some(name => name !== "lang") ||
     rest.some(arg => arg === "--checks" || arg === "--min-score") ||
     (rest.some(arg => arg === "--lang" || arg.startsWith("--lang=")) && !parsed.opts.lang);
@@ -100,9 +101,9 @@ function projectAt(directory) {
     }
   }
 
-  let scripts = {};
+  let pkg, scripts = {};
   try {
-    const pkg = JSON.parse(readIfFile("package.json") ?? "{}");
+    pkg = JSON.parse(readIfFile("package.json") ?? "{}");
     if (pkg?.scripts && typeof pkg.scripts === "object" && !Array.isArray(pkg.scripts)) scripts = pkg.scripts;
   } catch {
     // Malformed manifests have no verifiable scripts.
@@ -116,18 +117,31 @@ function projectAt(directory) {
       if (match) targets.add(match[1]);
     }
   }
-  return { resolveLocal, existsHere, readIfFile, listNames, scripts, targets };
+  return { resolveLocal, existsHere, readIfFile, listNames, scripts, targets, pkg };
 }
 
-function readDocument(project) {
+// Only opt in to conventional top-level guides and their translations.
+// Do not walk generated docs, vendored projects or deliberately broken fixtures.
+function readDocuments(project) {
+  if (flags.has("guides")) {
+    const names = project.listNames(".")
+      .filter(name => /^(?:README|AGENTS|CONTRIBUTING)(?:\.[a-z]{2}(?:[-_][a-z0-9]{2,8})*)?\.md$/i.test(name))
+      .sort();
+    const docs = [];
+    for (const name of names) {
+      const text = project.readIfFile(name);
+      if (text !== null) docs.push({ name, text });
+    }
+    return docs;
+  }
   const names = inputFile === undefined
     ? ["README.md", "README.MD", "Readme.md", "readme.md"] : [inputFile];
   for (const name of names) {
     if (!/\.(?:md|markdown)$/i.test(name)) continue;
     const text = project.readIfFile(name);
-    if (text !== null) return { name, text };
+    if (text !== null) return [{ name, text }];
   }
-  return null;
+  return [];
 }
 
 function hasPythonTests({ existsHere, readIfFile, listNames }) {
@@ -191,8 +205,40 @@ function selectsPackage(command) {
   return /\s(?:--(?:workspace|workspaces|prefix|cwd|dir|filter|recursive|global)|-[wCrg])(?:=|\s|$)|\s-[wC]\S/.test(invocation);
 }
 
+// Check only the current package's local entry file. Never resolve an npm release.
+function checkPackageBin({ pkg, scripts, resolveLocal }) {
+  const { bin } = pkg;
+  let target = bin;
+  if (bin && typeof bin === "object" && !Array.isArray(bin)) {
+    // npm picks a single target (including aliases), then the unscoped name.
+    const name = pkg.name.split("/").pop();
+    const paths = new Set(Object.values(bin));
+    target = paths.size === 1 ? paths.values().next().value : Object.hasOwn(bin, name) && bin[name];
+  }
+  if (typeof target !== "string" || !target.trim()) {
+    return ignored("no unambiguous package bin", "无法确定包的唯一入口");
+  }
+  const file = /(?:^|[\\/])\.\.(?:[\\/]|$)|[:\x00-\x1f]/.test(target) ? null : resolveLocal(target);
+  if (!file) return ignored("non-local or linked package bin", "非本地入口或符号链接，已跳过");
+  let stat;
+  try {
+    stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  } catch {
+    return ignored("cannot inspect package bin", "无法检查包入口");
+  }
+  if (!stat && (/(?:^|[\\/])(?:dist|build|out|generated)[\\/]/.test(target) ||
+    ["prepare", "prepack", "prepublish", "prepublishOnly"].some(key => hasScript(scripts, key)))) {
+    return ignored("package bin may be generated during a build", "包入口可能在构建时生成，已跳过");
+  }
+  return stat?.isFile()
+    ? { kind: "pkg-bin", ok: true, text: pair(`local package bin ${target} exists`, `本地包入口文件 ${target} 存在`) }
+    : { kind: "pkg-bin", ok: false, text: pair(`expected a local bin file at ${target}`, `未找到本地包入口文件 ${target}`) };
+}
+
 function inspect(command, project) {
   const { scripts, targets, existsHere, resolveLocal } = project;
+  const npx = command.match(/^npx\s+(?:(?:--yes|-y)\s+)?((?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)(?=\s|[;&|]|$)/i);
+  if (npx && npx[1] === project.pkg?.name) return checkPackageBin(project);
   if (/^(?:npm(?:\.cmd)?|yarn|pnpm|bun)\s/.test(command) && selectsPackage(command)) {
     return ignored("package selector, skipped", "指定了其他包或作用域，已跳过");
   }
@@ -387,8 +433,19 @@ function checkDocument(markdown, initial) {
   return findings;
 }
 
+function summarize(findings) {
+  const checked = findings.filter(item => item.kind !== "ignored");
+  return {
+    commands: findings.length,
+    checked: checked.length,
+    projectCommands: checked.filter(item => item.kind !== "directory").length,
+    ignored: findings.length - checked.length,
+    fail: checked.filter(item => !item.ok).length,
+  };
+}
+
 function main() {
-  const usage = "docs-drift [path] [--file guide.md] [--require-checks] [--json] [--lang en|zh]";
+  const usage = "docs-drift [path] [--guides | --file guide.md] [--require-checks] [--json] [--lang en|zh]";
   if (invalid || flags.has("help")) {
     if (!invalid) {
       console.log(usage);
@@ -408,25 +465,32 @@ function main() {
   }
 
   const initial = projectAt(root);
-  const readme = readDocument(initial);
-  if (!readme) {
-    const error = inputFile === undefined
-      ? t(lang, { en: "missing README.md", zh: "缺少 README.md" })
-      : t(lang, { en: "Expected a readable Markdown file inside the repository", zh: "请指定仓库内可读的 Markdown 文件" });
+  const multi = flags.has("guides");
+  const documents = readDocuments(initial);
+  if (!documents.length) {
+    let error = t(lang, pair("missing README.md", "缺少 README.md"));
+    if (multi) {
+      error = t(lang, pair("No readable README, AGENTS or CONTRIBUTING guides at the root", "根目录没有可读的 README、AGENTS 或 CONTRIBUTING 指南"));
+    } else if (inputFile !== undefined) {
+      error = t(lang, pair("Expected a readable Markdown file inside the repository", "请指定仓库内可读的 Markdown 文件"));
+    }
     const report = { ok: false, root, lang, error, findings: [] };
     if (jsonMode) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     else process.stdout.write(`docs-drift: ${error}\n`);
     process.exit(1);
   }
 
-  const findings = checkDocument(readme.text, initial);
-  const checked = findings.filter((item) => item.kind !== "ignored");
-  const failed = checked.filter((item) => !item.ok);
-  // A valid directory by itself says nothing about commands in that directory.
-  const projectCommands = checked.filter(item => item.kind !== "directory").length;
-  const empty = projectCommands === 0 && failed.length === 0;
+  const results = documents.map(({ name, text }) => {
+    const items = checkDocument(text, initial);
+    return { file: name, summary: summarize(items), items };
+  });
+  const findings = results.flatMap(({ file, items }) =>
+    multi ? items.map(item => ({ file, ...item })) : items);
+  const summary = summarize(findings);
+  // An empty end-user guide should not obscure a contributor guide with checks.
+  const empty = summary.projectCommands === 0 && summary.fail === 0;
   const required = flags.has("require-checks");
-  const ok = failed.length === 0 && !(required && empty);
+  const ok = summary.fail === 0 && !(required && empty);
   const emptyMessage = pair(
     "No project commands checked. Add a supported fenced command or select a guide with --file.",
     "没有检查到项目命令。请在代码块内添加支持的命令，或用 --file 指定其他文档。",
@@ -436,15 +500,10 @@ function main() {
     ok,
     root,
     lang,
-    readme: readme.name,
+    ...(multi ? { guides: results.map(({ file, summary }) => ({ file, summary })) }
+      : { readme: documents[0].name }),
     ...(required && empty ? { error: emptyMessage.en } : {}),
-    summary: {
-      commands: findings.length,
-      checked: checked.length,
-      projectCommands,
-      ignored: findings.length - checked.length,
-      fail: failed.length,
-    },
+    summary,
     findings: findings.map(({ text, ...item }) => item),
   };
 
@@ -452,20 +511,28 @@ function main() {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {
     process.stdout.write(`codex-oss-kit docs-drift\n`);
-    process.stdout.write(`readme: ${readme.name}\n\n`);
+    if (!multi) process.stdout.write("readme: " + documents[0].name + "\n\n");
     if (empty) {
       process.stdout.write((required ? "[--require-checks] " : "") + t(lang, emptyMessage) + "\n");
+    }
+    if (multi) {
+      for (const { file, summary: counts } of results) {
+        const status = lang === "zh"
+          ? counts.projectCommands + " 条项目命令，失败 " + counts.fail + " 条，忽略 " + counts.ignored + " 条"
+          : counts.projectCommands + " project commands, " + counts.fail + " failing, " + counts.ignored + " ignored";
+        process.stdout.write(file + " — " + status + "\n");
+      }
     }
     for (const item of findings) {
       if (item.kind === "ignored") continue;
       const mark = item.ok ? (lang === "zh" ? "通过" : "PASS") : lang === "zh" ? "失败" : "FAIL";
       const where = item.cwd === "." ? "" : ` [${item.cwd}]`;
-      process.stdout.write(`[${mark}] ${readme.name}:${item.line}${where} ${item.command} — ${t(lang, item.text)}\n`);
+      process.stdout.write(`[${mark}] ${item.file ?? documents[0].name}:${item.line}${where} ${item.command} — ${t(lang, item.text)}\n`);
     }
     process.stdout.write(
       lang === "zh"
-        ? `\n已检查 ${checked.length} 条，失败 ${failed.length} 条，忽略 ${findings.length - checked.length} 条\n`
-        : `\n${checked.length} checked, ${failed.length} failing, ${findings.length - checked.length} ignored\n`,
+        ? `\n已检查 ${summary.checked} 条，失败 ${summary.fail} 条，忽略 ${summary.ignored} 条\n`
+        : `\n${summary.checked} checked, ${summary.fail} failing, ${summary.ignored} ignored\n`,
     );
   }
 
