@@ -14,6 +14,25 @@ function run(target, extra = []) {
   return spawnSync(process.execPath, [script, target, ...extra], { encoding: "utf8" });
 }
 
+test("both guides, the installer and the sample Action use the revision exercised by CI", () => {
+  const read = file => fs.readFileSync(path.join(repoRoot, file), "utf8");
+  const ci = read(".github/workflows/ci.yml");
+  const name = "zuythu3-sudo/codex-oss-kit";
+  const pin = ci.match(/KIT: github:zuythu3-sudo\/codex-oss-kit#([a-f0-9]{40})\s/)?.[1];
+  assert.ok(pin, "Pin the published quickstart to a full commit SHA");
+  for (const file of ["README.md", "README.zh-CN.md", "examples/maintainer-check.yml", ".github/workflows/ci.yml"]) {
+    const text = read(file);
+    assert.ok(text.includes("uses: " + name + "@" + pin), file + " Action revision");
+    if (!file.endsWith(".md")) continue;
+    const commands = text.split(/\r?\n/).filter(line => line.startsWith("npx --yes "));
+    const spec = "github:" + name + "#" + pin;
+    assert.ok(commands.some(line => line.startsWith("npx --yes --package=" + spec + " docs-drift . --require-checks")), file);
+    const installs = commands.filter(line => line.startsWith("npx --yes " + spec + " ."));
+    assert.ok(installs.some(line => line.includes("--dry-run")), file + " preview");
+    assert.ok(installs.some(line => !line.includes("--dry-run")), file + " install");
+  }
+});
+
 for (const name of ["docs-drift", "oss-ready"]) {
   test(`${name} works when a directory installs only that one skill`, (t) => {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "kit single skill-"));

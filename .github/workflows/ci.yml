@@ -62,3 +62,42 @@ jobs:
           docs-file: fixed.md
           require-checks: 'true'
           lang: zh
+
+  quickstart:
+    name: Verify published quickstart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run the pinned Action on the corrected example
+        uses: zuythu3-sudo/codex-oss-kit@02214e88495847895a4154ea7ebc146f5beb6f68
+        with:
+          checks: docs-drift
+          path: examples/docs-drift
+          docs-file: fixed.md
+          require-checks: 'true'
+      - name: Try the published checker and installer outside the checkout
+        shell: bash
+        env:
+          KIT: github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          printf '%s\n' '{"scripts":{"test":"never-run"}}' > package.json
+          check_guide() {
+            npx --yes --package="$KIT" docs-drift . --require-checks --lang en
+          }
+          printf '%s\n' '~~~sh' 'npm ci && npm run build' '~~~' > README.md
+          if output="$(check_guide)"; then exit 1; fi
+          grep -Fq 'README.md:2 npm run build' <<< "$output"
+          printf '%s\n' '~~~sh' 'npm ci' '~~~' > README.md
+          if output="$(check_guide)"; then exit 1; fi
+          grep -Fq 'No project commands checked' <<< "$output"
+          printf '%s\n' '~~~sh' 'npm ci && npm test' '~~~' > README.md
+          check_guide
+          npx --yes "$KIT" . --dry-run
+          test ! -e .agents
+          test ! -e AGENTS.md
+          npx --yes "$KIT" .
+          node .agents/skills/docs-drift/scripts/docs-drift.mjs . --require-checks
