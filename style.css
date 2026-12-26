@@ -34,12 +34,25 @@ code{font-family:var(--mono);font-size:.94em}
 #cancel{height:44px;min-width:78px;color:var(--green);font-weight:600}
 #privacy,#notice{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 #notice:not(:empty){color:#a43511;margin-top:6px}
+#prefill{color:var(--green);background:#e7f0de;padding:12px 15px;font-size:14px;margin-top:14px;border-radius:9px}
+.prefilled :is(.work,.note,.next,#recipe,#source,#tryExample){display:none}
+.prefilled .workspace{margin-bottom:35px}
 .workspace{color:var(--green);margin:0 2px 10px;font-size:13px}
 .workspace strong{font:600 13px var(--mono);overflow-wrap:anywhere}
 .workspace button{flex:none;font-weight:550}
+#tryExample{color:var(--green);text-decoration:underline;text-underline-offset:3px}
 #source{color:var(--soft)}
 #recipe{margin:-12px 0 30px}
 #recipe .workspace{justify-content:space-between}
+#recipe p,#shareHint{font-size:14px;overflow-wrap:anywhere}
+#recipe .workspace{margin-top:22px;flex-wrap:wrap}
+#recipe .workspace strong{font-family:inherit;font-size:16px;font-weight:650}
+#recipe .workspace button{font-size:14px}
+#recipe .options{display:flex;flex-wrap:wrap;gap:10px 26px;font-size:14px;background:white;border-radius:10px;border:1px solid var(--rule);padding:14px}
+.options label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.options input{height:17px;width:17px;accent-color:var(--green);margin:0}
+#recipe .command{white-space:pre-wrap;overflow-wrap:anywhere}
+#setupHint:not(:empty),#shareHint{margin-top:10px;color:var(--green)}
 #recipe pre{padding:18px 22px;font:14px/1.55 var(--mono);background:#173b31;color:#f4ffed;border-radius:12px;overflow:auto}
 button:disabled{opacity:.6;cursor:wait}
 .work{background:#fff;border:1px solid #c9d4cb;border-radius:16px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);overflow:hidden;box-shadow:0 8px 24px #344f3910,0 1px 3px #4050470b}
@@ -105,6 +118,8 @@ h1{font-size:clamp(34px,8.3vw,45px)}.bar{height:46px}.code{height:229px}#numbers
 }
 @media(max-width:370px){.brand{font-size:14px}.brand img{width:23px;height:23px}.git{padding:5px}nav{gap:9px}}
 @media(max-width:580px){
+  .workspace:has(#tryExample){flex-wrap:wrap}
+  #tryExample{flex-basis:100%;text-align:left;order:3;padding:3px 0 5px}
   .importLine{display:grid;grid-template-columns:minmax(0,1fr) auto}
   #repo{grid-column:1/-1;width:100%}
   #checkRepo,#cancel{min-width:105px}

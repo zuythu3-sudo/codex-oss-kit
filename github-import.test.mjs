@@ -1,11 +1,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { importProject } from "./github-import.mjs";
+import { importProject, projectLink, readProjectLink } from "./github-import.mjs";
 
 const base = "https://raw.githubusercontent.com/demo-owner/my.lib/HEAD/";
 const fence = (...lines) => ["```sh", ...lines, "```"].join("\n");
 const manifest = '{ "scripts": { "build": "never executed" } }\n';
 const missing = () => new Response("", { status: 404 });
+
+test("project links round-trip only the public slug and selected guide in the fragment", () => {
+  assert.equal(projectLink("zuythu3-sudo/repropack", "AGENTS.md", "zh"),
+    "https://zuythu3-sudo.github.io/codex-oss-kit/?lang=zh#repo=zuythu3-sudo%2Frepropack&guide=AGENTS.md");
+  const repo = "Demo-owner/my.lib_2";
+  for (const lang of ["en", "zh"]) {
+    for (const guide of ["README.md", "AGENTS.md", "CONTRIBUTING.md"]) {
+      const url = new URL(projectLink(repo, guide, lang));
+      assert.equal(url.search, "?lang=" + lang);
+      assert.deepEqual(readProjectLink(url.hash), { repo, guide });
+      assert.deepEqual(readProjectLink("#guide=" + guide + "&repo=" + repo), { repo, guide });
+    }
+  }
+});
+
+test("links reject noncanonical slugs, credentials and unrecognized guides or languages", () => {
+  for (const repo of [null, 1, "", " a/b", "a/b ", "a/b.git", "a/b/", "a/b%2Ftree",
+    "https://github.com/a/b", "https://u:p@github.com/a/b", "a/ghp_fake", "a/github_pat_fake",
+    "a/b?token=secret", "a/b#ref", "a/..", "a/b&key=1", "a/b\n"]) {
+    assert.equal(projectLink(repo, "README.md", "en"), null);
+    assert.equal(readProjectLink("#repo=" + encodeURIComponent(repo) + "&guide=README.md"), null);
+  }
+  for (const guide of [null, "readme.md", "docs/README.md", "AGENTS.md&secret=x", "package.json"]) {
+    assert.equal(projectLink("a/b", guide, "zh"), null);
+    assert.equal(readProjectLink("#repo=a%2Fb&guide=" + encodeURIComponent(guide)), null);
+  }
+  for (const lang of [null, "EN", "zh-CN", "zh#token=x", "en&token=x"]) {
+    assert.equal(projectLink("a/b", "README.md", lang), null);
+  }
+});
+
+test("a fragment requires both fields exactly once and no extras", () => {
+  const pair = "repo=a%2Fb&guide=README.md";
+  for (const hash of [null, 42, "", pair, "#?" + pair, "#repo=a/b", "#guide=README.md",
+    "#repo=a/b&repo=a/b", "#guide=AGENTS.md&guide=README.md", "#" + pair + "&repo=a/b",
+    "#" + pair + "&guide=README.md", "#" + pair + "&lang=en", "#" + pair + "&",
+    "#&" + pair, "#repo=a%ZZb&guide=README.md", "#repo=a%252Fb&guide=README.md",
+    "#repo=" + "a".repeat(512) + "/b&guide=README.md"]) {
+    assert.equal(readProjectLink(hash), null);
+  }
+});
 
 // All tests use a fake transport. A request beyond the supplied files fails.
 function fixture(...responses) {

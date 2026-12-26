@@ -19,6 +19,32 @@ function projectName(input) {
   return slug;
 }
 
+function shareable(repo, guide) {
+  if (!guides.has(guide)) return false;
+  try {
+    // Import accepts URLs and .git suffixes. Links carry only canonical slugs.
+    return projectName(repo) === repo;
+  } catch {
+    return false;
+  }
+}
+
+/** Keep repository details in the fragment, outside the request to Pages. */
+export function projectLink(repo, guide, lang) {
+  if ((lang !== "en" && lang !== "zh") || !shareable(repo, guide)) return null;
+  const hash = new URLSearchParams({ repo, guide });
+  return "https://zuythu3-sudo.github.io/codex-oss-kit/?lang=" + lang + "#" + hash;
+}
+
+/** Only prefill the form. Loading the guide requires a separate user action. */
+export function readProjectLink(hash) {
+  if (typeof hash !== "string" || hash.length > 512 ||
+      !/^#(?:repo|guide)=[^&]+&(?:repo|guide)=[^&]+$/.test(hash)) return null;
+  const params = new URLSearchParams(hash.slice(1));
+  const repo = params.get("repo"), guide = params.get("guide");
+  return shareable(repo, guide) ? { repo, guide } : null;
+}
+
 function childDirectory(readme) {
   // Only consider directories attached to an actual package script call. Never
   // request arbitrary URLs or filenames supplied by a Markdown document.

@@ -1,5 +1,6 @@
 import {check} from "./engine.mjs?v=2";
-import {importProject} from "./github-import.mjs?v=3";
+import {importProject,projectLink,readProjectLink} from "./github-import.mjs?v=4";
+import {setup} from "./setup.mjs";
 import {suggest} from "./suggestions.mjs";
 
 const $ = id => document.getElementById(id);
@@ -29,7 +30,13 @@ const translations = {
   privacy:"点击检查后，从 GitHub 读取所选文档和最多两份 package.json。本地编辑的内容不会上传。",
   dir:"子目录",load:"打开文件",reset:"重置示例",report:"检查结果",live:"实时检查",copy:"复制报告",
   limit:"检查 Markdown 代码块中的 npm、pnpm、Yarn 和 Bun 脚本名。不会执行命令。请确认建议符合原意再复制。命令行版还支持本地文件和 Make 目标。",
-  next:"每次提交 PR 时自动检查",steps:"工作流只有读取权限。未检查到项目命令时，检查会失败。",workflow:"查看工作流",copyWorkflow:"复制 YAML",case:"查看真实修复 ↗",
+  prefill:"仓库和文档已预填。点击「检查仓库」才会读取默认分支，目前尚未请求文件。",
+  tryExample:"实测 ReproPack 的 AGENTS.md",
+  shareRepo:"复制仓库检查链接",shareHint:"链接只预填公开仓库和文档名。对方可以重新检查默认分支的最新内容，链接不包含文件内容或编辑记录。",
+  next:"每次提交 PR 时自动检查",steps:"先在本地复查，再添加只读的 GitHub Action。",workflow:"设置自动检查",copyWorkflow:"复制 YAML",case:"查看真实修复 ↗",
+  allGuides:"检查根目录的所有主要指南和翻译版本",strict:"未检查到项目命令时返回失败",
+  localCheck:"1 · 在项目根目录运行",copyCommand:"复制命令",installFlow:"2 · 添加工作流",download:"下载 docs-drift.yml",
+  where:"在分支中将文件保存至 <code>.github/workflows/docs-drift.yml</code>。提交 PR 后，在 Actions 中查看检查摘要。",
   feedback:"报告误判 ↗",source:"查看源码 ↗",share:"复制演示链接",tools:"更多工具"
 };
 const labels = [...document.querySelectorAll("[data-t]")].map(el=>[el,el.innerHTML]);
@@ -62,13 +69,14 @@ let rows=[],report="";
 function render(){
   const name=path.value.trim()||t("subdir","子目录");
   $("guideTab").textContent=loadedGuide;
-  const title=loadedGuide==="README.md"?t(originalHeadline,translations.title):
+  const title=(document.body.classList.contains("prefilled")?guide.value:loadedGuide)==="README.md"?t(originalHeadline,translations.title):
     t("Do these script<br>names <em>exist?</em>","文档里的脚本<br><em>真的存在吗？</em>");
   if(headline.innerHTML!==title)headline.innerHTML=title;
-  $("yaml").textContent=workflow();
+  updateShare();
   $("source").textContent=(source==="example"?t("Example","示例"):source==="local"?t("Local files","本地文件"):source)
     +(dirty?t(" · edited"," · 已编辑"):"");
   $("undo").hidden=!undo;
+  $("tryExample").hidden=source!=="example"||dirty;
   $("copyReadme").disabled=!fields.readme;
   editor.placeholder=active==="readme"?t("Paste your Markdown guide or open a local file.","粘贴 Markdown 文档或打开本地文件。"):
     t("Paste the matching package.json or open it below.","粘贴对应的 package.json 或点击下方按钮打开文件。");
@@ -81,6 +89,7 @@ function render(){
   catch(e){rows=[];error=e.message}
   const bad=rows.filter(r=>r.status==="fail"),skipped=rows.filter(r=>r.status==="skip");
   const passed=rows.length-bad.length-skipped.length;
+  updateSetup();
   syncNumbers();
   if(error){
     summary.textContent=error==="path"?t("Enter a relative subdirectory.","请输入相对子目录名。"):
@@ -166,6 +175,7 @@ function changed(){
   $("notice").textContent="";
 }
 function replaceProject(data,origin,filename="README.md"){
+  leavePrefill();
   guide.value=loadedGuide=filename;
   for(const k of Object.keys(sample))fields[k]=data[k];
   path.value=data.path??"web";
@@ -178,6 +188,7 @@ function discardEdits(){
   return !dirty||confirm(t("Replace your current edits?","替换你当前的修改？"));
 }
 function startLocal(){
+  leavePrefill();
   guide.value=loadedGuide="README.md";
   Object.assign(fields,{readme:"",root:"",child:""});
   path.value="";
@@ -261,7 +272,7 @@ const messages={
   changed:()=>t("Import stopped because you edited the files.","导入时检测到新修改，已保留当前内容。"),
 };
 $("cancel").onclick=()=>pending?.abort();
-repo.oninput=()=>{$("notice").textContent=""};
+repo.oninput=()=>{$("notice").textContent="";updateShare()};
 guide.onchange=repo.oninput;
 $("importForm").onsubmit=async event=>{
   event.preventDefault();
@@ -270,10 +281,13 @@ $("importForm").onsubmit=async event=>{
   const requested=guide.value;
   const controller=new AbortController();
   pending=controller;
+  updateShare();
+  $("prefill").hidden=true;
   const timer=setTimeout(()=>controller.abort("timeout"),15000);
   repo.disabled=guide.disabled=$("checkRepo").disabled=true;
   $("checkRepo").hidden=true;
   $("cancel").hidden=false;
+  $("tryExample").disabled=true;
   $("notice").textContent=t("Reading GitHub files…","正在读取 GitHub 文件…");
   try{
     const data=await importProject(repo.value,{guide:requested,signal:controller.signal});
@@ -290,8 +304,16 @@ $("importForm").onsubmit=async event=>{
     repo.disabled=guide.disabled=$("checkRepo").disabled=false;
     $("checkRepo").hidden=false;
     $("cancel").hidden=true;
+    $("tryExample").disabled=false;
     pending=null;
+    updateShare();
   }
+};
+$("tryExample").onclick=()=>{
+  if(pending||source!=="example"||dirty)return;
+  repo.value="zuythu3-sudo/repropack";
+  guide.value="AGENTS.md";
+  $("importForm").requestSubmit();
 };
 $("lang").onclick=()=>{cn=!cn;localize()};
 async function copy(text,button){
@@ -309,32 +331,54 @@ $("workflow").onclick=()=>{
   $("workflow").setAttribute("aria-expanded",String(!panel.hidden));
   if(!panel.hidden)panel.scrollIntoView({block:"nearest"});
 };
-function workflow(){
-  // A local file picker exposes a basename, never its location in the repository.
-  const safeName=/^[a-z0-9_][a-z0-9_.-]{0,100}\.(?:md|markdown)$/i.test(loadedGuide);
-  const file=safeName?loadedGuide:"README.md";
-  return [
-    "name: Check "+file+" commands",
-    "on: [pull_request, workflow_dispatch]",
-    "permissions:",
-    "  contents: read",
-    "jobs:",
-    "  docs:",
-    "    runs-on: ubuntu-latest",
-    "    steps:",
-    "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7",
-    "        with:",
-    "          persist-credentials: false",
-    "      - uses: zuythu3-sudo/codex-oss-kit@02214e88495847895a4154ea7ebc146f5beb6f68",
-    "        with:",
-    "          checks: docs-drift",
-    ...(source==="local"||!safeName?["          # "+t("Set the guide's path from your repository root.","请填写相对于仓库根目录的 Markdown 文档路径。")]:[]),
-    "          docs-file: "+file,
-    "          lang: "+t("en","zh"),
-    "          require-checks: 'true'",
-    "",
-  ].join("\n");
+function updateSetup(){
+  const all=$("allGuides").checked,strict=$("strict").checked;
+  const {command,yaml,reviewPath}=setup(loadedGuide,{all,strict,zh:cn,local:source==="local"});
+  $("command").textContent=command;
+  $("yaml").textContent=yaml;
+  const hints=[];
+  if(all)hints.push(t("Includes README.md, AGENTS.md, CONTRIBUTING.md and language variants at the root.","包括根目录的 README.md、AGENTS.md、CONTRIBUTING.md 和翻译版本。"));
+  if(reviewPath)hints.push(t("Check the Markdown file path in both examples before use.","使用前请核对命令和工作流中的 Markdown 文件路径。"));
+  if(strict&&!all&&!rows.some(r=>r.status!=="skip"))hints.push(t("No package scripts verified here. Try all guides or check locally for other command types.","当前文档没有可核对的包脚本。可以选择全部指南，或在本地检查其他类型的命令。"));
+  $("setupHint").textContent=hints.join(" ");
 }
-$("copyWorkflow").onclick=()=>copy(workflow(),$("copyWorkflow"));
+$("allGuides").onchange=$("strict").onchange=updateSetup;
+$("copyCommand").onclick=()=>copy($("command").textContent,$("copyCommand"));
+$("copyWorkflow").onclick=()=>copy($("yaml").textContent,$("copyWorkflow"));
+$("download").onclick=()=>{
+  const url=URL.createObjectURL(new Blob([$("yaml").textContent],{type:"application/yaml"}));
+  const link=document.createElement("a");
+  link.download="docs-drift.yml";
+  link.href=url;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+function shareURL(){
+  if(dirty||pending||source!==repo.value||guide.value!==loadedGuide)return null;
+  return projectLink(source,loadedGuide,cn?"zh":"en");
+}
+function updateShare(){
+  $("shareRepo").hidden=!shareURL();
+  $("shareHint").hidden=true;
+}
+$("shareRepo").onclick=()=>{
+  const url=shareURL();
+  if(!url)return;
+  $("shareHint").hidden=false;
+  copy(url,$("shareRepo"));
+};
+function leavePrefill(){
+  $("prefill").hidden=true;
+  document.body.classList.remove("prefilled");
+  if(readProjectLink(location.hash))history.replaceState(null,"",location.pathname+location.search);
+}
 $("share").onclick=()=>copy("https://zuythu3-sudo.github.io/codex-oss-kit/"+(cn?"?lang=zh":"?lang=en"),$("share"));
 switchTo("readme");localize();
+const prefill=readProjectLink(location.hash);
+if(prefill){
+  repo.value=prefill.repo;
+  guide.value=prefill.guide;
+  $("prefill").hidden=false;
+  document.body.classList.add("prefilled");
+  render();
+}
