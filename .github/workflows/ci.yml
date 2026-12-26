@@ -73,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run the pinned Action on the corrected example
-        uses: zuythu3-sudo/codex-oss-kit@02214e88495847895a4154ea7ebc146f5beb6f68
+        uses: zuythu3-sudo/codex-oss-kit@ee5b19f4d609d51c059b96a6c17929c460f8e7b4
         with:
           checks: docs-drift
           path: examples/docs-drift
@@ -82,13 +82,13 @@ jobs:
       - name: Try the published checker and installer outside the checkout
         shell: bash
         env:
-          KIT: github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68
+          KIT: github:zuythu3-sudo/codex-oss-kit#ee5b19f4d609d51c059b96a6c17929c460f8e7b4
         run: |
           set -euo pipefail
           cd "$(mktemp -d)"
           printf '%s\n' '{"scripts":{"test":"never-run"}}' > package.json
           check_guide() {
-            npx --yes --package="$KIT" docs-drift . --require-checks --lang en
+            npx --yes --package="$KIT" docs-drift . --require-checks --guides --lang en
           }
           printf '%s\n' '~~~sh' 'npm ci && npm run build' '~~~' > README.md
           if output="$(check_guide)"; then exit 1; fi
@@ -96,10 +96,10 @@ jobs:
           printf '%s\n' '~~~sh' 'npm ci' '~~~' > README.md
           if output="$(check_guide)"; then exit 1; fi
           grep -Fq 'No project commands checked' <<< "$output"
-          printf '%s\n' '~~~sh' 'npm ci && npm test' '~~~' > README.md
-          check_guide
+          printf '%s\n' '~~~sh' 'npm ci && npm test' '~~~' > CONTRIBUTING.md
+          check_guide | grep -F 'CONTRIBUTING.md:2 npm test'
           npx --yes "$KIT" . --dry-run
           test ! -e .agents
           test ! -e AGENTS.md
           npx --yes "$KIT" .
-          node .agents/skills/docs-drift/scripts/docs-drift.mjs . --require-checks
+          node .agents/skills/docs-drift/scripts/docs-drift.mjs . --require-checks --guides

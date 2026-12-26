@@ -26,7 +26,7 @@ test("both guides, the installer and the sample Action use the revision exercise
     if (!file.endsWith(".md")) continue;
     const commands = text.split(/\r?\n/).filter(line => line.startsWith("npx --yes "));
     const spec = "github:" + name + "#" + pin;
-    assert.ok(commands.some(line => line.startsWith("npx --yes --package=" + spec + " docs-drift . --require-checks")), file);
+    assert.ok(commands.some(line => line.startsWith("npx --yes --package=" + spec + " docs-drift . --require-checks --guides")), file);
     const installs = commands.filter(line => line.startsWith("npx --yes " + spec + " ."));
     assert.ok(installs.some(line => line.includes("--dry-run")), file + " preview");
     assert.ok(installs.some(line => !line.includes("--dry-run")), file + " install");

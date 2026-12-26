@@ -11,17 +11,19 @@ Check the commands in a contributor guide before someone copies a broken example
 
 ## Check your repository
 
-Run this from a repository you maintain with Node.js 18+ and npm. It downloads a pinned checker into the npm cache, reads your README and leaves your project files alone. No Codex account or API key is required.
+Run this in the root of a repository you maintain with Node.js 18+ and npm. It downloads a pinned checker into the npm cache and checks README.md, CONTRIBUTING.md, AGENTS.md and language variants such as README.zh-CN.md. It leaves your files alone. No Codex account or API key is required.
 
 ```sh
-npx --yes --package=github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68 docs-drift . --require-checks
+npx --yes --package=github:zuythu3-sudo/codex-oss-kit#ee5b19f4d609d51c059b96a6c17929c460f8e7b4 docs-drift . --require-checks --guides
 ```
 
-If the README only shows how to use an installed tool, try appending `--file AGENTS.md` or point to a contributor guide with local build steps. A missing script and an empty check both exit with code 1 in this mode. The report explains which happened.
+The checker reports each guide separately. In [ReproPack](https://github.com/zuythu3-sudo/repropack/tree/179ed79e35bea01c152f5137c6d457952c274ff9), the README shows end-user commands, while [AGENTS.md](https://github.com/zuythu3-sudo/repropack/blob/179ed79e35bea01c152f5137c6d457952c274ff9/AGENTS.md#L26-L30) has five checkable script calls and [CONTRIBUTING.md](https://github.com/zuythu3-sudo/repropack/blob/179ed79e35bea01c152f5137c6d457952c274ff9/CONTRIBUTING.md#L27-L30) has four. A missing script in any guide or zero project commands across all guides makes this command exit with code 1.
+
+Remove `--guides` to check only the README, or replace it with `--file docs/guide.md` to select one file.
 
 ## Try the example
 
-On the [browser checker](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en), try the suggested edit on line 6, then undo it or copy the corrected README. Enter a public GitHub repository to fetch its README.md and up to two package.json files, or open local files without uploading them.
+On the [browser checker](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en), try the suggested edit on line 6, then undo it or copy the corrected README. Enter a public GitHub repository and select one guide, or open local files without uploading them. The browser checks package scripts against up to two package.json files.
 
 [![The browser checker flags a build script missing from the web package and offers a correction](https://zuythu3-sudo.github.io/codex-oss-kit/preview.png)](https://zuythu3-sudo.github.io/codex-oss-kit/?lang=en)
 
@@ -50,6 +52,8 @@ node .agents/skills/docs-drift/scripts/docs-drift.mjs . --file README.zh-CN.md -
 ```
 
 - The default input is the root README. `--file` selects one Markdown guide relative to the repository root. In `--json` output, each entry in `findings` with `kind: "ignored"` includes the source line, working directory and reason in `detail`.
+- `--guides` reads only matching files at the root. Translations use two-letter language codes with optional regional or script subtags. In JSON, see `guides[].summary` for per-file counts and `findings[].file` for each location.
+- For `npx` followed by the exact local package name, the CLI checks the package's unambiguous `bin` entry file. External packages, version selectors and potentially unbuilt targets are skipped. This does not check npm publication or run the binary.
 - A missing `build` in `npm ci && cd web && npm run build` is reported against `web/package.json`. Simple `&&` chains and backslash continuations retain source line numbers. Each fenced example starts at the root.
 - Use `--require-checks` in CI to fail if the guide has no checkable project command. An install or a successful `cd` alone is insufficient. Without the flag an empty check prints a notice and exits successfully. JSON includes `summary.projectCommands` and `summary.ignored`.
 - A missing directory produces one failure. A dynamic path, a path outside the checkout or a new clone leaves the remaining commands in that block unchecked. Look at the ignored count, especially if the report shows zero checks.
@@ -103,8 +107,8 @@ For one standalone checker, copy the entire [docs-drift](.agents/skills/docs-dri
 To install all five maintainer skills, run the preview in the target repository first. Run the second command to write the files. Only use this on a repository you own or are authorized to maintain.
 
 ```bash
-npx --yes github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68 . --dry-run
-npx --yes github:zuythu3-sudo/codex-oss-kit#02214e88495847895a4154ea7ebc146f5beb6f68 .
+npx --yes github:zuythu3-sudo/codex-oss-kit#ee5b19f4d609d51c059b96a6c17929c460f8e7b4 . --dry-run
+npx --yes github:zuythu3-sudo/codex-oss-kit#ee5b19f4d609d51c059b96a6c17929c460f8e7b4 .
 ```
 
 Existing `AGENTS.md` and skill folders are left alone unless you pass `--force`. The installer refuses to copy the kit into itself.
@@ -116,14 +120,15 @@ Existing `AGENTS.md` and skill folders are left alone unless you pass `--force`.
   with:
     fetch-depth: 0
     persist-credentials: false
-- uses: zuythu3-sudo/codex-oss-kit@02214e88495847895a4154ea7ebc146f5beb6f68
+- uses: zuythu3-sudo/codex-oss-kit@ee5b19f4d609d51c059b96a6c17929c460f8e7b4
   with:
     checks: all
     lang: auto
+    docs-guides: 'true'
     require-checks: 'true'
 ```
 
-Set `docs-file: docs/guide.md` under `with` to check a specific guide instead of the README.
+Replace `docs-guides` with `docs-file: docs/guide.md` to check one guide. Omit both inputs to check only the README.
 
 The example requires at least one checkable project command. Omit `require-checks` to allow guides with no local commands. The older v0.5.0 tag ignores this input and can miss scripts after `npm ci &&`.
 
