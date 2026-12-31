@@ -73,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run the pinned Action on the corrected example
-        uses: zuythu3-sudo/codex-oss-kit@ee5b19f4d609d51c059b96a6c17929c460f8e7b4
+        uses: zuythu3-sudo/codex-oss-kit@8d07cfe28e1693b17b26575eab979bf028e3605f
         with:
           checks: docs-drift
           path: examples/docs-drift
